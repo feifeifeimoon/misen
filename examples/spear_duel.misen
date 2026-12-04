@@ -1,0 +1,50 @@
+# Misen V0.1 Example — Dual-Character Traditional Spear Previz (4 Cinematic Shots)
+
+t_intro  = 1.6
+t_leap   = 2.2
+t_finish = 2.0
+
+# 1. Studio cyclorama with Rembrandt dramatic key lighting
+stage = cyclorama(grey=0.82, shadow=0.72)
+      | aspect(16:9)
+      | light(preset=rembrandt, yaw=40, pitch=52, soft=0.65)
+      | prop("pillar_low", at=(-2.6, 0, -1.8))
+
+# 2. Hero with two-handed crimson-tassel martial spear
+hero  = mannequin("male", at=(0, 0, 0))
+      | equip("spear", hand=right, grip=two_hand)
+      | tint(body=0.76, prop=keep)
+      | act("martial_ready", dur=t_intro)
+      | act("spear_spin_jump", dur=t_leap, blend=0.25, root=keep_xz)
+      | act("lunge_flourish", dur=t_finish, blend=0.20)
+
+# 3. Rival placed relationally in front of hero and auto-facing hero
+rival = mannequin("male")
+      | place(front_of=hero, dist=3.2)
+      | face(hero)
+      | tint(body=0.58)
+      | act("guard_idle", dur=t_intro)
+      | act("step_back_dodge", t=t_intro, dur=t_leap, blend=0.20)
+      | hold(dur=t_finish)
+
+# 4. Four-shot cinematic edit with speed ramp & Hitchcock dolly zoom
+shot1 = cam(lens=50)
+      | ots(over=rival, look=hero, side=right)
+      | cut(dur=t_intro) | fade_in(0.25)
+
+shot2 = cam(lens=35)
+      | crane(hero.chest, h=0.9..2.6, dist=3.9, yaw=-25..50)
+      | speed(1.0..0.35..1.0)
+      | cut(dur=t_leap)
+
+shot3 = cam(lens=50, dutch=5)
+      | handheld(amp=0.012, freq=1.8)
+      | dolly_zoom(hero.head, shot=mcu, lens=32..72)
+      | cut(dur=1.1)
+
+shot4 = cam(lens=85)
+      | frame(hero, shot=cu, side=front_right, angle=low, rule=thirds_left)
+      | cut(dur=0.9) | fade_out(0.35)
+
+distance(hero, rival, at=t_intro)
+framing(shot2, hero)

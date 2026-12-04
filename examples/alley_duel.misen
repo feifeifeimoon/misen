@@ -1,0 +1,52 @@
+# Misen V0.2 Showcase — Narrow Alley Duel (Zero External Mannequin Required!)
+# Demonstrates:
+#   1. Built-in 53-bone CC0 sculpted clay mannequins (`male` & `female`)
+#   2. Procedural alley blocking walls via `stage | box(...)`
+#   3. Native 53-bone SLERP crossfade blending (`blend=0.25`)
+#   4. `clip_in` / `clip_out` trimming + `mirror=true` + `look_at(...)` head gaze
+
+t_standoff = 1.4
+t_clash    = 2.2
+t_counter  = 1.8
+
+stage = cyclorama(grey=0.80, shadow=0.75)
+      | aspect(16:9)
+      | light(preset=rembrandt, yaw=32, pitch=56, soft=0.60)
+      | box(at=(-2.3, 2.2, 0.0), size=(0.45, 4.4, 16.0), grey=0.66)   # Left alley wall
+      | box(at=( 2.3, 2.2, 0.0), size=(0.45, 4.4, 16.0), grey=0.62)   # Right alley wall
+      | box(at=(-1.55, 0.45, 1.4), size=(0.9, 0.9, 0.9), grey=0.58)   # Street crate cover
+
+# Hero: armed with sword, smooth SLERP transitions across Sword_Idle -> Sword_Attack -> Sword_Attack_RM
+hero  = mannequin("male", at=(0.0, 0.0, -1.2))
+      | equip("sword", hand=right)
+      | tint(body=0.78, joint=0.30, prop=keep)
+      | look_at(rival)
+      | act("Sword_Idle", dur=t_standoff, loop=true)
+      | act("Sword_Attack", dur=t_clash, blend=0.28, loop=true)
+      | act("Sword_Attack_RM", dur=t_counter, blend=0.25, loop=true)
+
+# Rival: relationally placed opposite hero, mirrored combat stance + hit recoil + tactical roll
+rival = mannequin("female")
+      | place(front_of=hero, dist=2.7)
+      | face(hero)
+      | look_at(hero)
+      | tint(body=0.58, joint=0.24)
+      | act("Crouch_Idle_Loop", dur=t_standoff, loop=true)
+      | act("file://assets/135_04.bvh", dur=t_clash, clip_in=1.2, clip_out=3.6, mirror=true, blend=0.25, root=in_place)
+      | act("Roll_RM", dur=t_counter, blend=0.25, loop=true)
+
+# 3 Alley Cinema Shots (kept on same side of 180-deg line!)
+shot1 = cam(lens=55)
+      | ots(over=rival, look=hero, side=right, dist=1.85, h=1.52)
+      | cut(dur=t_standoff) | fade_in(0.25)
+
+shot2 = cam(lens=35)
+      | orbit(hero.chest, r=2.2, yaw=10..44, h=1.35)
+      | speed(1.0..0.45..1.0)
+      | cut(dur=t_clash)
+
+shot3 = cam(lens=62, dutch=4)
+      | frame(hero, shot=mcu, side=front_right, angle=low, rule=thirds_left)
+      | cut(dur=t_counter) | fade_out(0.30)
+
+distance(hero, rival, at=t_standoff)

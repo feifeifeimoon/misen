@@ -1,0 +1,31 @@
+# Misen Real Assets Showcase — Armed Sword Combat Previz
+#   - High-res CC0 Quaternius 53-bone Humanoid Mannequin (glTF 2.0)
+#   - Matched sword prop + native glTF Sword_Idle / Sword_Attack / Sword_Attack_RM
+
+t_idle   = 1.2
+t_slash1 = 1.6
+t_slash2 = 1.8
+
+stage = cyclorama(grey=0.82, shadow=0.72)
+      | aspect(16:9)
+      | light(preset=rembrandt, yaw=42, pitch=50, soft=0.65)
+
+hero  = mannequin("male", at=(0, 0, 0))
+      | equip("sword", hand=right, grip=one_hand)
+      | tint(body=0.77, joint=0.32, prop=keep)
+      | act("Sword_Idle", dur=t_idle, loop=true)
+      | act("Sword_Attack", dur=t_slash1, loop=true)
+      | act("Sword_Attack_RM", dur=t_slash2, loop=true)
+
+shot1 = cam(lens=60)
+      | frame(hero, shot=ms, side=front_right, angle=low, rule=thirds_left)
+      | cut(dur=t_idle) | fade_in(0.2)
+
+shot2 = cam(lens=38)
+      | orbit(hero.chest, r=2.9, yaw=-25..55, h=1.25)
+      | speed(1.0..0.40..1.0)
+      | cut(dur=t_slash1)
+
+shot3 = cam(lens=45)
+      | crane(hero.chest, h=0.9..2.1, dist=3.1, yaw=30..75)
+      | cut(dur=t_slash2) | fade_out(0.25)

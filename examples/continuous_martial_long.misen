@@ -1,0 +1,33 @@
+# Misen Single-Person Mocap Flagship — 10.5s Real 120fps Optical Mocap Studio Previz
+# Real CMU Subject 135 martial arts performance | Porcelain clay + horizontal studio cyclorama | Wide <-> MCU edit
+
+stage = cyclorama(grey=0.84, shadow=0.74)
+      | aspect(16:9)
+      | light(preset=rembrandt, yaw=32, pitch=54, soft=0.82, fill=0.36)
+
+# Uninterrupted 10.97s real optical mocap (natural weight, balance, kicks, follow-through, curled hands)
+hero  = mannequin("male", at=(0.0, 0.0, 0.0))
+      | tint(body=0.93, joint=0.78)
+      | act("file://assets/135_04.bvh", dur=10.5, speed=1.0, root=keep_xz)
+
+# 4-Shot Cinema Edit (telephoto 56-74mm, low studio horizon, strictly same 180-deg side -> 0 axis crossings):
+# Shot 1 (0.0-2.6s): Full-body Wide opening walk-in across illuminated studio cyclorama
+shot1 = cam(lens=58)
+      | orbit(hero.pelvis, r=5.45, yaw=4..22, h=0.96)
+      | cut(dur=2.6) | fade_in(0.4)
+
+# Shot 2 (2.6-4.8s): Sculptural Medium Close-Up with generous gallery headroom on torso & hands
+shot2 = cam(lens=74)
+      | orbit(hero.chest, r=4.15, yaw=18..34, h=1.34)
+      | cut(dur=2.2)
+
+# Shot 3 (4.8-7.8s): Full-body slow-motion speed-ramp studio sweep on the peak martial kicks!
+shot3 = cam(lens=56)
+      | crane(hero.pelvis, h=0.95..1.38, dist=5.55, yaw=26..8)
+      | speed(1.0..0.55..1.0)
+      | cut(dur=3.0)
+
+# Shot 4 (7.8-10.5s): Medium-Full studio dolly push-in to closing stance & fade to black
+shot4 = cam(lens=66)
+      | push(hero.chest, from=(1.45, 1.04, 5.05), to=(0.65, 1.06, 4.15), ease=smooth)
+      | cut(dur=2.7) | fade_out(0.55)

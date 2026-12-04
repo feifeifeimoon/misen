@@ -1,0 +1,13 @@
+[package]
+name = "misen-lang"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Misen-Pipe cinematography DSL lexer, parser, validator, and GBNF grammar"
+
+[dependencies]
+misen-core = { path = "../misen-core" }
+glam = { workspace = true }
+
+[lints]
+workspace = true

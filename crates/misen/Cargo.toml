@@ -1,0 +1,26 @@
+[package]
+name = "misen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Lightweight pure-Rust headless 3D clay previz & multi-pass AI video control engine (clay/depth/normal/pose)"
+
+[[bin]]
+name = "misen"
+path = "src/main.rs"
+
+[dependencies]
+misen-core = { path = "../misen-core" }
+misen-lang = { path = "../misen-lang" }
+misen-rig = { path = "../misen-rig" }
+misen-render = { path = "../misen-render" }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

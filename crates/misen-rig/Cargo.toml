@@ -1,0 +1,17 @@
+[package]
+name = "misen-rig"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "24-bone Humanoid skeleton, BVH/glTF retargeting, blending, 2-bone IK, and CPU diagnostics"
+
+[dependencies]
+misen-assets = { path = "../misen-assets" }
+misen-core = { path = "../misen-core" }
+bytemuck = { workspace = true }
+glam = { workspace = true }
+gltf = { workspace = true }
+serde = { workspace = true }
+
+[lints]
+workspace = true

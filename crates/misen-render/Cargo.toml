@@ -1,0 +1,23 @@
+[package]
+name = "misen-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless dual-buffered single-pass MRT wgpu clay/depth/normal/pose renderer"
+
+[dependencies]
+misen-core = { path = "../misen-core" }
+misen-rig = { path = "../misen-rig" }
+bytemuck = { workspace = true }
+glam = { workspace = true }
+png = { workspace = true }
+pollster = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+wgpu = { workspace = true }
+
+[dev-dependencies]
+misen-lang = { path = "../misen-lang" }
+
+[lints]
+workspace = true
