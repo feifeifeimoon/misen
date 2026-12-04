@@ -41,12 +41,12 @@ jobs:
             asset_suffix: linux-arm64
             ext: tar.gz
             exe: misen
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             asset_suffix: darwin-arm64
             ext: tar.gz
             exe: misen
-          - os: macos-14
+          - os: macos-latest
             target: x86_64-apple-darwin
             asset_suffix: darwin-x64
             ext: tar.gz

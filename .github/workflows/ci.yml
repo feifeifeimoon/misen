@@ -21,7 +21,7 @@ jobs:
             os: ubuntu-latest
             bin: target/debug/misen
           - name: macOS (arm64)
-            os: macos-14
+            os: macos-latest
             bin: target/debug/misen
           - name: Windows (x64)
             os: windows-latest
