@@ -358,7 +358,13 @@ fn female_mannequin_distinct_proportions_hand_poses_and_foot_lock() {
             let max_diff = mats[i]
                 .iter()
                 .zip(mats[j].iter())
-                .map(|(a, b)| (*a - *b).to_cols_array().iter().map(|v| v.abs()).fold(0.0f32, f32::max))
+                .map(|(a, b)| {
+                    (*a - *b)
+                        .to_cols_array()
+                        .iter()
+                        .map(|v| v.abs())
+                        .fold(0.0f32, f32::max)
+                })
                 .fold(0.0f32, f32::max);
             assert!(
                 max_diff > 1e-3,

@@ -88,7 +88,12 @@ pub struct HeadlessRenderer {
 fn light_dir_from_spec(light: &LightSpec) -> Vec3 {
     let yaw = light.yaw_deg.to_radians();
     let pitch = light.pitch_deg.to_radians();
-    Vec3::new(pitch.cos() * yaw.sin(), pitch.sin(), pitch.cos() * yaw.cos()).normalize()
+    Vec3::new(
+        pitch.cos() * yaw.sin(),
+        pitch.sin(),
+        pitch.cos() * yaw.cos(),
+    )
+    .normalize()
 }
 
 fn mood_strengths(preset: LightPreset) -> (f32, f32, f32, f32, f32) {
@@ -118,6 +123,13 @@ impl HeadlessRenderer {
             compatible_surface: None,
             force_fallback_adapter: false,
         }))
+        .or_else(|| {
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                compatible_surface: None,
+                force_fallback_adapter: true,
+            }))
+        })
         .ok_or_else(|| MisenError::Render("no suitable GPU adapter found for wgpu".into()))?;
 
         let info = adapter.get_info();
@@ -215,24 +227,25 @@ impl HeadlessRenderer {
         });
         let depth_msaa_view = depth_msaa_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let make_tex = |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
-            let tex = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-            });
-            let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-            (tex, view)
-        };
+        let make_tex =
+            |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
+                let tex = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: samples,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage,
+                    view_formats: &[],
+                });
+                let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+                (tex, view)
+            };
 
         let (_, clay_msaa_view) = make_tex(
             "mrt-clay-msaa",
@@ -1021,7 +1034,16 @@ impl HeadlessRenderer {
         need_depth: bool,
         need_normal: bool,
     ) -> RenderedTargets {
-        self.submit_frame(0, cam, bones, actors, stage, fade_factor, need_depth, need_normal);
+        self.submit_frame(
+            0,
+            cam,
+            bones,
+            actors,
+            stage,
+            fade_factor,
+            need_depth,
+            need_normal,
+        );
         self.read_slot(0, need_depth, need_normal)
     }
 

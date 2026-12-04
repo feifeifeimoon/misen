@@ -1,6 +1,4 @@
-use crate::ir::{
-    Anchor, CameraMove, ComposeRule, HandSide, ShotSpec, SpeedRamp, TargetRef,
-};
+use crate::ir::{Anchor, CameraMove, ComposeRule, HandSide, ShotSpec, SpeedRamp, TargetRef};
 use glam::{Mat4, Quat, Vec3};
 
 #[derive(Debug, Clone, Copy)]
@@ -80,10 +78,7 @@ pub fn map_shot_time(ramp: &SpeedRamp, local_u: f32, shot_dur: f32) -> f32 {
     }
 }
 
-fn resolve_target(
-    tref: &TargetRef,
-    lookup_anchor: &impl Fn(&str, Anchor) -> Vec3,
-) -> Vec3 {
+fn resolve_target(tref: &TargetRef, lookup_anchor: &impl Fn(&str, Anchor) -> Vec3) -> Vec3 {
     match tref {
         TargetRef::ActorAnchor { actor, anchor } => lookup_anchor(actor, *anchor),
         TargetRef::Point(p) => *p,
@@ -123,7 +118,9 @@ pub fn eval_shot_camera(
             let fh = size.frame_height(actor_h);
             let dist = framing_distance(fh, lens_mm);
             let yaw = side.yaw_deg().to_radians();
-            let pitch = pitch_override.unwrap_or_else(|| angle.pitch_deg()).to_radians();
+            let pitch = pitch_override
+                .unwrap_or_else(|| angle.pitch_deg())
+                .to_radians();
             let horiz = dist * pitch.cos();
             let eye_pos = base_target
                 + Vec3::new(
@@ -145,7 +142,11 @@ pub fn eval_shot_camera(
             (eye_pos, base_target + right * shift)
         }
         CameraMove::Static { at, look } => (*at, resolve_target(look, &lookup_anchor)),
-        CameraMove::Track { target: tref, offset, .. } => {
+        CameraMove::Track {
+            target: tref,
+            offset,
+            ..
+        } => {
             let tgt = resolve_target(tref, &lookup_anchor);
             let e = Vec3::new(tgt.x + offset.x, offset.y.max(0.25), tgt.z + offset.z);
             (e, tgt)
@@ -247,12 +248,7 @@ pub fn eval_shot_camera(
             let e = Vec3::new(tgt.x + dist * 0.25, tgt.y + 0.06, tgt.z + dist * 0.968);
             (e, tgt)
         }
-        CameraMove::Whip {
-            from,
-            to,
-            at,
-            ease,
-        } => {
+        CameraMove::Whip { from, to, at, ease } => {
             let p0 = resolve_target(from, &lookup_anchor);
             let p1 = resolve_target(to, &lookup_anchor);
             (*at, p0.lerp(p1, ease.apply(u)))

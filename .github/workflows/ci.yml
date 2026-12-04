@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  check-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (x64)
+            os: ubuntu-latest
+            bin: target/debug/misen
+          - name: macOS (arm64)
+            os: macos-14
+            bin: target/debug/misen
+          - name: Windows (x64)
+            os: windows-latest
+            bin: target/debug/misen.exe
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Vulkan software driver (Linux headless GPU)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+
+      - name: Check formatting (Linux)
+        if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test workspace
+        run: cargo test --workspace
+
+      - name: Smoke test zero-install npm launcher
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Verify npm launcher stdin passthrough
+        shell: bash
+        env:
+          MISEN_BIN: ${{ matrix.bin }}
+        run: |
+          node npm/misen/bin/misen.js --version
+          node npm/misen/bin/misen.js check --strict <<'EOF'
+          stage = cyclorama(grey=0.84) | aspect(16:9) | light(preset=studio)
+          hero  = mannequin("female", at=(0, 0, 0)) | act("baduanjin", dur=1.0, root=in_place, hand_pose=dance)
+          shot1 = cam(lens=58) | orbit((0, 1.04, 0), r=6.0, yaw=4..14, h=1.04) | cut(dur=1.0)
+          EOF

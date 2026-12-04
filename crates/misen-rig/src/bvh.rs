@@ -30,7 +30,11 @@ impl MotionClip {
         self.frames[i0].lerp(&self.frames[i1], frac)
     }
 
-    pub fn sample_world_deltas(&self, time_s: f32, looped: bool) -> Option<[Quat; BONES_PER_ACTOR]> {
+    pub fn sample_world_deltas(
+        &self,
+        time_s: f32,
+        looped: bool,
+    ) -> Option<[Quat; BONES_PER_ACTOR]> {
         let deltas = self.world_deltas.as_ref()?;
         if deltas.is_empty() {
             return None;

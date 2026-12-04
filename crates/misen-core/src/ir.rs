@@ -580,9 +580,7 @@ impl StageIR {
                     let mut cur = 0.0_f32;
                     for op in &a.timeline {
                         match *op {
-                            ActorOp::Act {
-                                dur, t_start, ..
-                            } => {
+                            ActorOp::Act { dur, t_start, .. } => {
                                 let s = t_start.unwrap_or(cur);
                                 cur = cur.max(s + dur);
                             }

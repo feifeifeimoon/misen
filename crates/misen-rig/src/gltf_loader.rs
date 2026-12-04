@@ -47,7 +47,14 @@ pub struct GltfClip {
 }
 
 impl GltfClip {
-    pub fn sample_joint(&self, j: usize, t: f32, rest_t: Vec3, rest_r: Quat, rest_s: Vec3) -> (Vec3, Quat, Vec3) {
+    pub fn sample_joint(
+        &self,
+        j: usize,
+        t: f32,
+        rest_t: Vec3,
+        rest_r: Quat,
+        rest_s: Vec3,
+    ) -> (Vec3, Quat, Vec3) {
         let Some(tr) = self.tracks.get(j) else {
             return (rest_t, rest_r, rest_s);
         };
@@ -69,7 +76,10 @@ fn sample_vec3(times: &[f32], vals: &[Vec3], t: f32) -> Option<Vec3> {
     if t >= times[last] {
         return Some(vals[last]);
     }
-    let idx = times.partition_point(|&x| x <= t).saturating_sub(1).min(last - 1);
+    let idx = times
+        .partition_point(|&x| x <= t)
+        .saturating_sub(1)
+        .min(last - 1);
     let span = (times[idx + 1] - times[idx]).max(1e-6);
     let u = ((t - times[idx]) / span).clamp(0.0, 1.0);
     Some(vals[idx].lerp(vals[idx + 1], u))
@@ -86,7 +96,10 @@ fn sample_quat(times: &[f32], vals: &[Quat], t: f32) -> Option<Quat> {
     if t >= times[last] {
         return Some(vals[last].normalize());
     }
-    let idx = times.partition_point(|&x| x <= t).saturating_sub(1).min(last - 1);
+    let idx = times
+        .partition_point(|&x| x <= t)
+        .saturating_sub(1)
+        .min(last - 1);
     let span = (times[idx + 1] - times[idx]).max(1e-6);
     let u = ((t - times[idx]) / span).clamp(0.0, 1.0);
     Some(vals[idx].slerp(vals[idx + 1], u).normalize())
@@ -353,10 +366,8 @@ pub fn load_scene_assets(
 
     // Stage blocking boxes/walls (e.g. alley walls, steps, cover blocks)
     for b in &stage.boxes {
-        let xform = Mat4::from_rotation_translation(
-            Quat::from_rotation_y(b.yaw_deg.to_radians()),
-            b.at,
-        );
+        let xform =
+            Mat4::from_rotation_translation(Quat::from_rotation_y(b.yaw_deg.to_radians()), b.at);
         let g = b.grey.unwrap_or((stage.grey - 0.14).max(0.20));
         push_box(
             &mut vertices,
@@ -420,7 +431,9 @@ fn load_gltf_buffers_from_file(path: &Path) -> Result<(gltf::Document, Vec<Vec<u
     Ok((gltf.document, buffers))
 }
 
-fn load_gltf_buffers_from_slice(bytes: &[u8]) -> Result<(gltf::Document, Vec<Vec<u8>>), MisenError> {
+fn load_gltf_buffers_from_slice(
+    bytes: &[u8],
+) -> Result<(gltf::Document, Vec<Vec<u8>>), MisenError> {
     let gltf = gltf::Gltf::from_slice(bytes)
         .map_err(|e| MisenError::Render(format!("failed to load bundled GLB: {e}")))?;
     let buffers = resolve_gltf_buffers(&gltf.document, gltf.blob, None)?;
@@ -447,7 +460,10 @@ fn resolve_gltf_buffers(
                         None => Path::new(uri).to_path_buf(),
                     };
                     std::fs::read(&p).map_err(|e| {
-                        MisenError::Render(format!("failed to read glTF buffer {}: {e}", p.display()))
+                        MisenError::Render(format!(
+                            "failed to read glTF buffer {}: {e}",
+                            p.display()
+                        ))
                     })?
                 }
             }
@@ -593,12 +609,7 @@ fn load_gltf_skinned_doc(
     // Topological order so parents are always evaluated before children
     let mut eval_order = Vec::with_capacity(joint_count);
     let mut visited = vec![false; joint_count];
-    fn visit(
-        j: usize,
-        parent: &[Option<usize>],
-        visited: &mut [bool],
-        order: &mut Vec<usize>,
-    ) {
+    fn visit(j: usize, parent: &[Option<usize>], visited: &mut [bool], order: &mut Vec<usize>) {
         if visited[j] {
             return;
         }
@@ -1070,16 +1081,108 @@ fn build_equipped_prop_single_bone(
     let pick = |orig: [f32; 3]| if keep_color { orig } else { [clay_grey; 3] };
     match id {
         "sword" => {
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, -0.18), Vec3::new(0.0, 0.0, 0.04), 0.016, 0.016, pick(GRIP_BLACK), bone_idx, 2, 12);
-            push_box(vertices, indices, xform, Vec3::new(0.0, 0.0, 0.05), Vec3::new(0.075, 0.014, 0.012), pick(STEEL_BLADE), bone_idx, 2);
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, 0.06), Vec3::new(0.0, 0.0, 0.90), 0.020, 0.003, pick(STEEL_BLADE), bone_idx, 2, 12);
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, -0.18),
+                Vec3::new(0.0, 0.0, 0.04),
+                0.016,
+                0.016,
+                pick(GRIP_BLACK),
+                bone_idx,
+                2,
+                12,
+            );
+            push_box(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, 0.05),
+                Vec3::new(0.075, 0.014, 0.012),
+                pick(STEEL_BLADE),
+                bone_idx,
+                2,
+            );
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, 0.06),
+                Vec3::new(0.0, 0.0, 0.90),
+                0.020,
+                0.003,
+                pick(STEEL_BLADE),
+                bone_idx,
+                2,
+                12,
+            );
         }
         _ => {
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, -0.82), Vec3::new(0.0, 0.0, 1.32), 0.017, 0.014, pick(WOOD_SHAFT), bone_idx, 2, 14);
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, -0.85), Vec3::new(0.0, 0.0, -0.58), 0.021, 0.019, pick(GRIP_BLACK), bone_idx, 2, 12);
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, 1.32), Vec3::new(0.0, 0.0, 1.40), 0.020, 0.026, pick(STEEL_BLADE), bone_idx, 2, 12);
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, 1.40), Vec3::new(0.0, 0.0, 1.66), 0.025, 0.002, pick(STEEL_BLADE), bone_idx, 2, 12);
-            push_ellipsoid(vertices, indices, xform, Vec3::new(0.0, -0.05, 1.29), Vec3::new(0.045, 0.09, 0.045), pick(TASSEL_RED), bone_idx, 3, 10, 14);
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, -0.82),
+                Vec3::new(0.0, 0.0, 1.32),
+                0.017,
+                0.014,
+                pick(WOOD_SHAFT),
+                bone_idx,
+                2,
+                14,
+            );
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, -0.85),
+                Vec3::new(0.0, 0.0, -0.58),
+                0.021,
+                0.019,
+                pick(GRIP_BLACK),
+                bone_idx,
+                2,
+                12,
+            );
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, 1.32),
+                Vec3::new(0.0, 0.0, 1.40),
+                0.020,
+                0.026,
+                pick(STEEL_BLADE),
+                bone_idx,
+                2,
+                12,
+            );
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, 1.40),
+                Vec3::new(0.0, 0.0, 1.66),
+                0.025,
+                0.002,
+                pick(STEEL_BLADE),
+                bone_idx,
+                2,
+                12,
+            );
+            push_ellipsoid(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, -0.05, 1.29),
+                Vec3::new(0.045, 0.09, 0.045),
+                pick(TASSEL_RED),
+                bone_idx,
+                3,
+                10,
+                14,
+            );
         }
     }
 }
@@ -1101,22 +1204,114 @@ fn build_equipped_prop(
 
     match id {
         "sword" => {
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, -0.18), Vec3::new(0.0, 0.0, 0.04), 0.016, 0.016, pick(GRIP_BLACK), b, 2, 12);
-            push_box(vertices, indices, xform, Vec3::new(0.0, 0.0, 0.05), Vec3::new(0.075, 0.014, 0.012), pick(STEEL_BLADE), b, 2);
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, 0.06), Vec3::new(0.0, 0.0, 0.90), 0.020, 0.003, pick(STEEL_BLADE), b, 2, 12);
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, -0.18),
+                Vec3::new(0.0, 0.0, 0.04),
+                0.016,
+                0.016,
+                pick(GRIP_BLACK),
+                b,
+                2,
+                12,
+            );
+            push_box(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, 0.05),
+                Vec3::new(0.075, 0.014, 0.012),
+                pick(STEEL_BLADE),
+                b,
+                2,
+            );
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, 0.06),
+                Vec3::new(0.0, 0.0, 0.90),
+                0.020,
+                0.003,
+                pick(STEEL_BLADE),
+                b,
+                2,
+                12,
+            );
         }
         _ => {
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, -0.82), Vec3::new(0.0, 0.0, 1.32), 0.017, 0.014, pick(WOOD_SHAFT), b, 2, 14);
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, -0.85), Vec3::new(0.0, 0.0, -0.58), 0.021, 0.019, pick(GRIP_BLACK), b, 2, 12);
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, 1.32), Vec3::new(0.0, 0.0, 1.40), 0.020, 0.026, pick(STEEL_BLADE), b, 2, 12);
-            push_tapered_capsule(vertices, indices, xform, Vec3::new(0.0, 0.0, 1.40), Vec3::new(0.0, 0.0, 1.66), 0.025, 0.002, pick(STEEL_BLADE), b, 2, 12);
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, -0.82),
+                Vec3::new(0.0, 0.0, 1.32),
+                0.017,
+                0.014,
+                pick(WOOD_SHAFT),
+                b,
+                2,
+                14,
+            );
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, -0.85),
+                Vec3::new(0.0, 0.0, -0.58),
+                0.021,
+                0.019,
+                pick(GRIP_BLACK),
+                b,
+                2,
+                12,
+            );
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, 1.32),
+                Vec3::new(0.0, 0.0, 1.40),
+                0.020,
+                0.026,
+                pick(STEEL_BLADE),
+                b,
+                2,
+                12,
+            );
+            push_tapered_capsule(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, 1.40),
+                Vec3::new(0.0, 0.0, 1.66),
+                0.025,
+                0.002,
+                pick(STEEL_BLADE),
+                b,
+                2,
+                12,
+            );
             for tb in [Bone::Tassel0, Bone::Tassel1, Bone::Tassel2] {
                 let rad = match tb {
                     Bone::Tassel0 => Vec3::new(0.042, 0.075, 0.038),
                     Bone::Tassel1 => Vec3::new(0.048, 0.078, 0.042),
                     _ => Vec3::new(0.034, 0.072, 0.030),
                 };
-                push_ellipsoid(vertices, indices, bind_world[tb as usize], Vec3::new(0.0, -0.04, -0.01), rad, pick(TASSEL_RED), bone_base + tb as u32, 3, 10, 14);
+                push_ellipsoid(
+                    vertices,
+                    indices,
+                    bind_world[tb as usize],
+                    Vec3::new(0.0, -0.04, -0.01),
+                    rad,
+                    pick(TASSEL_RED),
+                    bone_base + tb as u32,
+                    3,
+                    10,
+                    14,
+                );
             }
         }
     }
@@ -1132,12 +1327,35 @@ struct MannequinBuilder<'a> {
 
 impl<'a> MannequinBuilder<'a> {
     fn ell(&mut self, bone: Bone, c: Vec3, r: Vec3, col: [f32; 3], st: u32, sl: u32) {
-        push_ellipsoid(self.vertices, self.indices, self.bw[bone as usize], c * self.s, r * self.s, col, self.bone_base + bone as u32, 1, st, sl);
+        push_ellipsoid(
+            self.vertices,
+            self.indices,
+            self.bw[bone as usize],
+            c * self.s,
+            r * self.s,
+            col,
+            self.bone_base + bone as u32,
+            1,
+            st,
+            sl,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
     fn limb(&mut self, bone: Bone, a: Vec3, b: Vec3, ra: f32, rb: f32, col: [f32; 3], seg: u32) {
-        push_tapered_capsule(self.vertices, self.indices, self.bw[bone as usize], a * self.s, b * self.s, ra * self.s, rb * self.s, col, self.bone_base + bone as u32, 1, seg);
+        push_tapered_capsule(
+            self.vertices,
+            self.indices,
+            self.bw[bone as usize],
+            a * self.s,
+            b * self.s,
+            ra * self.s,
+            rb * self.s,
+            col,
+            self.bone_base + bone as u32,
+            1,
+            seg,
+        );
     }
 }
 
@@ -1152,7 +1370,11 @@ fn build_procedural_mannequin(
 ) {
     let bw = compute_bind_world(scale);
     let clay_light = [body_g, body_g, (body_g + 0.01).min(0.99)];
-    let clay_shirt = [(body_g - 0.04).max(0.1), (body_g - 0.03).max(0.1), (body_g - 0.02).max(0.1)];
+    let clay_shirt = [
+        (body_g - 0.04).max(0.1),
+        (body_g - 0.03).max(0.1),
+        (body_g - 0.02).max(0.1),
+    ];
     let clay_joint = [joint_g, joint_g + 0.01, joint_g + 0.02];
 
     let w = width_mul;
@@ -1164,24 +1386,110 @@ fn build_procedural_mannequin(
         s: scale,
     };
 
-    b.ell(Bone::Pelvis, Vec3::ZERO, Vec3::new(0.155 * w, 0.12, 0.115), clay_shirt, 14, 20);
-    b.limb(Bone::Spine, Vec3::new(0.0, -0.05, 0.0), Vec3::new(0.0, 0.22, 0.0), 0.132 * w, 0.145 * w, clay_shirt, 20);
-    b.ell(Bone::Chest, Vec3::new(0.0, 0.09, 0.01), Vec3::new(0.185 * w, 0.165, 0.125), clay_shirt, 16, 22);
-    b.limb(Bone::Neck, Vec3::new(0.0, -0.02, 0.0), Vec3::new(0.0, 0.10, 0.0), 0.055, 0.050, clay_light, 14);
-    b.ell(Bone::Head, Vec3::new(0.0, 0.11, 0.01), Vec3::new(0.088, 0.118, 0.102), clay_light, 18, 24);
-    b.ell(Bone::Head, Vec3::new(0.0, 0.035, 0.035), Vec3::new(0.058, 0.055, 0.068), clay_light, 10, 16);
+    b.ell(
+        Bone::Pelvis,
+        Vec3::ZERO,
+        Vec3::new(0.155 * w, 0.12, 0.115),
+        clay_shirt,
+        14,
+        20,
+    );
+    b.limb(
+        Bone::Spine,
+        Vec3::new(0.0, -0.05, 0.0),
+        Vec3::new(0.0, 0.22, 0.0),
+        0.132 * w,
+        0.145 * w,
+        clay_shirt,
+        20,
+    );
+    b.ell(
+        Bone::Chest,
+        Vec3::new(0.0, 0.09, 0.01),
+        Vec3::new(0.185 * w, 0.165, 0.125),
+        clay_shirt,
+        16,
+        22,
+    );
+    b.limb(
+        Bone::Neck,
+        Vec3::new(0.0, -0.02, 0.0),
+        Vec3::new(0.0, 0.10, 0.0),
+        0.055,
+        0.050,
+        clay_light,
+        14,
+    );
+    b.ell(
+        Bone::Head,
+        Vec3::new(0.0, 0.11, 0.01),
+        Vec3::new(0.088, 0.118, 0.102),
+        clay_light,
+        18,
+        24,
+    );
+    b.ell(
+        Bone::Head,
+        Vec3::new(0.0, 0.035, 0.035),
+        Vec3::new(0.058, 0.055, 0.068),
+        clay_light,
+        10,
+        16,
+    );
 
     for (sh, ua, fa, ha, sign) in [
-        (Bone::LShoulder, Bone::LUpperArm, Bone::LForearm, Bone::LHand, 1.0_f32),
-        (Bone::RShoulder, Bone::RUpperArm, Bone::RForearm, Bone::RHand, -1.0_f32),
+        (
+            Bone::LShoulder,
+            Bone::LUpperArm,
+            Bone::LForearm,
+            Bone::LHand,
+            1.0_f32,
+        ),
+        (
+            Bone::RShoulder,
+            Bone::RUpperArm,
+            Bone::RForearm,
+            Bone::RHand,
+            -1.0_f32,
+        ),
     ] {
-        b.ell(sh, Vec3::new(0.04 * sign, 0.0, 0.0), Vec3::splat(0.066 * w), clay_shirt, 12, 16);
+        b.ell(
+            sh,
+            Vec3::new(0.04 * sign, 0.0, 0.0),
+            Vec3::splat(0.066 * w),
+            clay_shirt,
+            12,
+            16,
+        );
         b.ell(ua, Vec3::ZERO, Vec3::splat(0.049), clay_joint, 10, 14);
-        b.limb(ua, Vec3::new(0.0, -0.02, 0.0), Vec3::new(0.0, -0.27, 0.0), 0.053 * w, 0.042 * w, clay_light, 16);
+        b.limb(
+            ua,
+            Vec3::new(0.0, -0.02, 0.0),
+            Vec3::new(0.0, -0.27, 0.0),
+            0.053 * w,
+            0.042 * w,
+            clay_light,
+            16,
+        );
         b.ell(fa, Vec3::ZERO, Vec3::splat(0.038), clay_joint, 10, 14);
-        b.limb(fa, Vec3::new(0.0, -0.015, 0.0), Vec3::new(0.0, -0.245, 0.0), 0.043 * w, 0.030 * w, clay_light, 16);
+        b.limb(
+            fa,
+            Vec3::new(0.0, -0.015, 0.0),
+            Vec3::new(0.0, -0.245, 0.0),
+            0.043 * w,
+            0.030 * w,
+            clay_light,
+            16,
+        );
         b.ell(ha, Vec3::ZERO, Vec3::splat(0.027), clay_joint, 8, 12);
-        b.ell(ha, Vec3::new(0.0, -0.06, 0.01), Vec3::new(0.037, 0.064, 0.024), clay_light, 10, 14);
+        b.ell(
+            ha,
+            Vec3::new(0.0, -0.06, 0.01),
+            Vec3::new(0.037, 0.064, 0.024),
+            clay_light,
+            10,
+            14,
+        );
     }
 
     for (th, sh, ft) in [
@@ -1189,11 +1497,34 @@ fn build_procedural_mannequin(
         (Bone::RThigh, Bone::RShin, Bone::RFoot),
     ] {
         b.ell(th, Vec3::ZERO, Vec3::splat(0.065), clay_joint, 10, 14);
-        b.limb(th, Vec3::new(0.0, -0.02, 0.0), Vec3::new(0.0, -0.41, 0.0), 0.080 * w, 0.055 * w, clay_shirt, 18);
+        b.limb(
+            th,
+            Vec3::new(0.0, -0.02, 0.0),
+            Vec3::new(0.0, -0.41, 0.0),
+            0.080 * w,
+            0.055 * w,
+            clay_shirt,
+            18,
+        );
         b.ell(sh, Vec3::ZERO, Vec3::splat(0.050), clay_joint, 10, 14);
-        b.limb(sh, Vec3::new(0.0, -0.02, 0.0), Vec3::new(0.0, -0.40, 0.0), 0.056 * w, 0.036 * w, clay_light, 16);
+        b.limb(
+            sh,
+            Vec3::new(0.0, -0.02, 0.0),
+            Vec3::new(0.0, -0.40, 0.0),
+            0.056 * w,
+            0.036 * w,
+            clay_light,
+            16,
+        );
         b.ell(ft, Vec3::ZERO, Vec3::splat(0.034), clay_joint, 8, 12);
-        b.ell(ft, Vec3::new(0.0, -0.04, 0.055), Vec3::new(0.045, 0.035, 0.112), clay_light, 10, 14);
+        b.ell(
+            ft,
+            Vec3::new(0.0, -0.04, 0.055),
+            Vec3::new(0.045, 0.035, 0.112),
+            clay_light,
+            10,
+            14,
+        );
     }
 }
 
@@ -1209,12 +1540,60 @@ fn push_box(
     mat_id: u32,
 ) {
     let faces: [([Vec3; 4], Vec3); 6] = [
-        ([Vec3::new(-1.0, -1.0, 1.0), Vec3::new(1.0, -1.0, 1.0), Vec3::new(1.0, 1.0, 1.0), Vec3::new(-1.0, 1.0, 1.0)], Vec3::Z),
-        ([Vec3::new(1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0, -1.0), Vec3::new(-1.0, 1.0, -1.0), Vec3::new(1.0, 1.0, -1.0)], Vec3::NEG_Z),
-        ([Vec3::new(-1.0, 1.0, 1.0), Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.0, 1.0, -1.0), Vec3::new(-1.0, 1.0, -1.0)], Vec3::Y),
-        ([Vec3::new(-1.0, -1.0, -1.0), Vec3::new(1.0, -1.0, -1.0), Vec3::new(1.0, -1.0, 1.0), Vec3::new(-1.0, -1.0, 1.0)], Vec3::NEG_Y),
-        ([Vec3::new(1.0, -1.0, 1.0), Vec3::new(1.0, -1.0, -1.0), Vec3::new(1.0, 1.0, -1.0), Vec3::new(1.0, 1.0, 1.0)], Vec3::X),
-        ([Vec3::new(-1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0, 1.0), Vec3::new(-1.0, 1.0, 1.0), Vec3::new(-1.0, 1.0, -1.0)], Vec3::NEG_X),
+        (
+            [
+                Vec3::new(-1.0, -1.0, 1.0),
+                Vec3::new(1.0, -1.0, 1.0),
+                Vec3::new(1.0, 1.0, 1.0),
+                Vec3::new(-1.0, 1.0, 1.0),
+            ],
+            Vec3::Z,
+        ),
+        (
+            [
+                Vec3::new(1.0, -1.0, -1.0),
+                Vec3::new(-1.0, -1.0, -1.0),
+                Vec3::new(-1.0, 1.0, -1.0),
+                Vec3::new(1.0, 1.0, -1.0),
+            ],
+            Vec3::NEG_Z,
+        ),
+        (
+            [
+                Vec3::new(-1.0, 1.0, 1.0),
+                Vec3::new(1.0, 1.0, 1.0),
+                Vec3::new(1.0, 1.0, -1.0),
+                Vec3::new(-1.0, 1.0, -1.0),
+            ],
+            Vec3::Y,
+        ),
+        (
+            [
+                Vec3::new(-1.0, -1.0, -1.0),
+                Vec3::new(1.0, -1.0, -1.0),
+                Vec3::new(1.0, -1.0, 1.0),
+                Vec3::new(-1.0, -1.0, 1.0),
+            ],
+            Vec3::NEG_Y,
+        ),
+        (
+            [
+                Vec3::new(1.0, -1.0, 1.0),
+                Vec3::new(1.0, -1.0, -1.0),
+                Vec3::new(1.0, 1.0, -1.0),
+                Vec3::new(1.0, 1.0, 1.0),
+            ],
+            Vec3::X,
+        ),
+        (
+            [
+                Vec3::new(-1.0, -1.0, -1.0),
+                Vec3::new(-1.0, -1.0, 1.0),
+                Vec3::new(-1.0, 1.0, 1.0),
+                Vec3::new(-1.0, 1.0, -1.0),
+            ],
+            Vec3::NEG_X,
+        ),
     ];
     for (corners, n) in faces {
         let base = vertices.len() as u32;
@@ -1338,6 +1717,28 @@ fn push_tapered_capsule(
             indices.extend_from_slice(&[p0, p0 + 1, p1, p0 + 1, p1 + 1, p1]);
         }
     }
-    push_ellipsoid(vertices, indices, xform, a, Vec3::splat(r_a), color, joint_idx, mat_id, 6, segs);
-    push_ellipsoid(vertices, indices, xform, b, Vec3::splat(r_b), color, joint_idx, mat_id, 6, segs);
+    push_ellipsoid(
+        vertices,
+        indices,
+        xform,
+        a,
+        Vec3::splat(r_a),
+        color,
+        joint_idx,
+        mat_id,
+        6,
+        segs,
+    );
+    push_ellipsoid(
+        vertices,
+        indices,
+        xform,
+        b,
+        Vec3::splat(r_b),
+        color,
+        joint_idx,
+        mat_id,
+        6,
+        segs,
+    );
 }

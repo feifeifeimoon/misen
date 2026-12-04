@@ -5,13 +5,17 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
     if ir.actors.is_empty() {
         return Err(MisenError::Semantic {
             message: "scene defines no actors".into(),
-            hint: Some("add e.g. `hero = mannequin(\"female\") | act(\"baduanjin\", dur=6.0)`".into()),
+            hint: Some(
+                "add e.g. `hero = mannequin(\"female\") | act(\"baduanjin\", dur=6.0)`".into(),
+            ),
         });
     }
     if ir.shots.is_empty() {
         return Err(MisenError::Semantic {
             message: "scene defines no shots".into(),
-            hint: Some("add e.g. `shot1 = cam(lens=50) | frame(hero, shot=ms) | cut(dur=2.0)`".into()),
+            hint: Some(
+                "add e.g. `shot1 = cam(lens=50) | frame(hero, shot=ms) | cut(dur=2.0)`".into(),
+            ),
         });
     }
 
@@ -87,7 +91,10 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
             CameraMove::Ots { over, look, .. } => {
                 if !actor_names.contains(over) || !actor_names.contains(look) {
                     return Err(MisenError::Semantic {
-                        message: format!("shot '{}' ots(over={over}, look={look}) references unknown actor", s.name),
+                        message: format!(
+                            "shot '{}' ots(over={over}, look={look}) references unknown actor",
+                            s.name
+                        ),
                         hint: None,
                     });
                 }
@@ -102,7 +109,12 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
             return Err(MisenError::Semantic {
                 message: format!(
                     "shots '{}' ({:.2}..{:.2}) and '{}' ({:.2}..{:.2}) overlap",
-                    win[0].name, win[0].t_start, win[0].t_end, win[1].name, win[1].t_start, win[1].t_end
+                    win[0].name,
+                    win[0].t_start,
+                    win[0].t_end,
+                    win[1].name,
+                    win[1].t_start,
+                    win[1].t_end
                 ),
                 hint: Some("use `cut(dur=...)` to auto-chain shots without overlap".into()),
             });
@@ -124,13 +136,17 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
             InlineQuery::Framing { shot, actor } => {
                 if !shot_names.contains(shot) {
                     return Err(MisenError::Semantic {
-                        message: format!("framing({shot}, {actor}) references unknown shot '{shot}'"),
+                        message: format!(
+                            "framing({shot}, {actor}) references unknown shot '{shot}'"
+                        ),
                         hint: None,
                     });
                 }
                 if !actor_names.contains(actor) {
                     return Err(MisenError::Semantic {
-                        message: format!("framing({shot}, {actor}) references unknown actor '{actor}'"),
+                        message: format!(
+                            "framing({shot}, {actor}) references unknown actor '{actor}'"
+                        ),
                         hint: None,
                     });
                 }

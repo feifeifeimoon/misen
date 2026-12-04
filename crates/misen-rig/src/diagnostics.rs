@@ -137,7 +137,8 @@ pub fn run_diagnostics(eval: &SceneEvaluator, fps: u32) -> DiagnosticReport {
                 });
             }
             InlineQuery::Framing { shot, actor } => {
-                if let Some((s_idx, s)) = ir.shots.iter().enumerate().find(|(_, s)| s.name == *shot) {
+                if let Some((s_idx, s)) = ir.shots.iter().enumerate().find(|(_, s)| s.name == *shot)
+                {
                     let samples = 12usize;
                     let mut ok_cnt = 0usize;
                     for k in 0..samples {
@@ -175,7 +176,9 @@ pub fn run_diagnostics(eval: &SceneEvaluator, fps: u32) -> DiagnosticReport {
         warnings.push(format!("head clipped in {head_clipped} frame(s)"));
     }
     if min_foot_y < -0.05 {
-        warnings.push(format!("foot penetration detected: min_foot_y={min_foot_y:+.3}m"));
+        warnings.push(format!(
+            "foot penetration detected: min_foot_y={min_foot_y:+.3}m"
+        ));
     }
     for ac in &axis_crossings {
         warnings.push(format!(

@@ -32,7 +32,9 @@ pub fn find_ffmpeg(explicit: Option<&Path>) -> Option<PathBuf> {
     // Also probe local node ffmpeg-static if present on developer machine
     if let Ok(cwd) = std::env::current_dir() {
         for anc in cwd.ancestors().take(5) {
-            let p = anc.join("ideas/rog-snow/demos/threejs-showcase/node_modules/ffmpeg-static/ffmpeg.exe");
+            let p = anc.join(
+                "ideas/rog-snow/demos/threejs-showcase/node_modules/ffmpeg-static/ffmpeg.exe",
+            );
             if p.exists() {
                 candidates.push(p);
             }

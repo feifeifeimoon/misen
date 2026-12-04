@@ -615,17 +615,34 @@ impl Parser {
                     }
                     Ok(())
                 } else {
-                    Err(self.err(span, "standalone pipeline must start with a declared actor name", None))
+                    Err(self.err(
+                        span,
+                        "standalone pipeline must start with a declared actor name",
+                        None,
+                    ))
                 }
             }
-            Expr::Call { name, pos, kw, span } => match name.as_str() {
+            Expr::Call {
+                name,
+                pos,
+                kw,
+                span,
+            } => match name.as_str() {
                 "distance" => {
                     self.reject_unknown_kwargs(&kw, &["at"])?;
                     let a = self.get_pos_ident(&pos, 0).ok_or_else(|| {
-                        self.err(span, "distance(actor_a, actor_b, at=t) requires two actor names", None)
+                        self.err(
+                            span,
+                            "distance(actor_a, actor_b, at=t) requires two actor names",
+                            None,
+                        )
                     })?;
                     let b = self.get_pos_ident(&pos, 1).ok_or_else(|| {
-                        self.err(span, "distance(actor_a, actor_b, at=t) requires two actor names", None)
+                        self.err(
+                            span,
+                            "distance(actor_a, actor_b, at=t) requires two actor names",
+                            None,
+                        )
                     })?;
                     let at_s = self.get_kw_num(&kw, "at")?.unwrap_or(0.0);
                     queries.push(InlineQuery::Distance {
@@ -638,10 +655,18 @@ impl Parser {
                 "framing" => {
                     self.reject_unknown_kwargs(&kw, &[])?;
                     let shot = self.get_pos_ident(&pos, 0).ok_or_else(|| {
-                        self.err(span, "framing(shot, actor) requires shot and actor names", None)
+                        self.err(
+                            span,
+                            "framing(shot, actor) requires shot and actor names",
+                            None,
+                        )
                     })?;
                     let actor = self.get_pos_ident(&pos, 1).ok_or_else(|| {
-                        self.err(span, "framing(shot, actor) requires shot and actor names", None)
+                        self.err(
+                            span,
+                            "framing(shot, actor) requires shot and actor names",
+                            None,
+                        )
                     })?;
                     queries.push(InlineQuery::Framing { shot, actor });
                     Ok(())
@@ -662,13 +687,11 @@ impl Parser {
                 self.reject_unknown_kwargs(&st.kw, &[])?;
                 let raw = match st.pos.first().map(|(e, _)| e) {
                     Some(Expr::Aspect(s)) | Some(Expr::String(s)) => s.as_str(),
-                    _ => {
-                        return Err(self.err(
-                            st.span,
-                            "aspect(...) requires an aspect ratio like 16:9, 9:16, 2.39:1, 4:3, or 1:1",
-                            None,
-                        ))
-                    }
+                    _ => return Err(self.err(
+                        st.span,
+                        "aspect(...) requires an aspect ratio like 16:9, 9:16, 2.39:1, 4:3, or 1:1",
+                        None,
+                    )),
                 };
                 stage.aspect = match raw {
                     "16:9" => AspectRatio::Widescreen16x9,
@@ -720,9 +743,9 @@ impl Parser {
             }
             "prop" => {
                 self.reject_unknown_kwargs(&st.kw, &["at", "yaw", "scale", "on"])?;
-                let asset = self.get_pos_str(&st.pos, 0).ok_or_else(|| {
-                    self.err(st.span, "prop(...) requires an asset string", None)
-                })?;
+                let asset = self
+                    .get_pos_str(&st.pos, 0)
+                    .ok_or_else(|| self.err(st.span, "prop(...) requires an asset string", None))?;
                 let at = self.get_kw_vec3(&st.kw, "at")?.unwrap_or(Vec3::ZERO);
                 let yaw_deg = self.get_kw_num(&st.kw, "yaw")?.unwrap_or(0.0);
                 let scale = self.get_kw_num(&st.kw, "scale")?.unwrap_or(1.0).max(0.01);
@@ -745,7 +768,9 @@ impl Parser {
                     .get_kw_vec3(&st.kw, "size")?
                     .unwrap_or(Vec3::new(1.0, 2.0, 1.0));
                 let yaw_deg = self.get_kw_num(&st.kw, "yaw")?.unwrap_or(0.0);
-                let grey = self.get_kw_num(&st.kw, "grey")?.map(|g| g.clamp(0.05, 0.98));
+                let grey = self
+                    .get_kw_num(&st.kw, "grey")?
+                    .map(|g| g.clamp(0.05, 0.98));
                 stage.boxes.push(StageBoxSpec {
                     at,
                     size,
@@ -789,18 +814,24 @@ impl Parser {
                 Ok(())
             }
             "face" => {
-                let target = st
-                    .pos
-                    .first()
-                    .ok_or_else(|| self.err(st.span, "face(...) requires a target actor or (x,y,z)", None))?;
+                let target = st.pos.first().ok_or_else(|| {
+                    self.err(
+                        st.span,
+                        "face(...) requires a target actor or (x,y,z)",
+                        None,
+                    )
+                })?;
                 actor.face = Some(self.eval_target_ref(&target.0, target.1, Anchor::Chest)?);
                 Ok(())
             }
             "look_at" => {
-                let target = st
-                    .pos
-                    .first()
-                    .ok_or_else(|| self.err(st.span, "look_at(...) requires a target actor or (x,y,z)", None))?;
+                let target = st.pos.first().ok_or_else(|| {
+                    self.err(
+                        st.span,
+                        "look_at(...) requires a target actor or (x,y,z)",
+                        None,
+                    )
+                })?;
                 actor.look_at = Some(self.eval_target_ref(&target.0, target.1, Anchor::Head)?);
                 Ok(())
             }
@@ -882,7 +913,11 @@ impl Parser {
                     ],
                 )?;
                 let clip = self.get_pos_str(&st.pos, 0).ok_or_else(|| {
-                    self.err(st.span, "act(...) requires a motion clip name or file:// path", None)
+                    self.err(
+                        st.span,
+                        "act(...) requires a motion clip name or file:// path",
+                        None,
+                    )
                 })?;
                 let dur = self.get_kw_num(&st.kw, "dur")?.unwrap_or(2.0).max(0.05);
                 let t_start = self.get_kw_num(&st.kw, "t")?;
@@ -949,7 +984,11 @@ impl Parser {
                 self.reject_unknown_kwargs(&st.kw, &["dur"])?;
                 let dur = self
                     .get_kw_num(&st.kw, "dur")?
-                    .or_else(|| st.pos.first().and_then(|(e, sp)| self.eval_num(e, *sp).ok()))
+                    .or_else(|| {
+                        st.pos
+                            .first()
+                            .and_then(|(e, sp)| self.eval_num(e, *sp).ok())
+                    })
                     .unwrap_or(1.0)
                     .max(0.05);
                 actor.timeline.push(ActorOp::Hold { dur });
@@ -959,7 +998,11 @@ impl Parser {
                 self.reject_unknown_kwargs(&st.kw, &["dur"])?;
                 let dur = self
                     .get_kw_num(&st.kw, "dur")?
-                    .or_else(|| st.pos.first().and_then(|(e, sp)| self.eval_num(e, *sp).ok()))
+                    .or_else(|| {
+                        st.pos
+                            .first()
+                            .and_then(|(e, sp)| self.eval_num(e, *sp).ok())
+                    })
                     .unwrap_or(1.0)
                     .max(0.05);
                 actor.timeline.push(ActorOp::Wait { dur });
@@ -967,15 +1010,16 @@ impl Parser {
             }
             "move_to" => {
                 self.reject_unknown_kwargs(&st.kw, &["at", "dur", "facing", "ease"])?;
-                let at = self.get_kw_vec3(&st.kw, "at")?.ok_or_else(|| {
-                    self.err(st.span, "move_to(...) requires at=(x,y,z)", None)
-                })?;
+                let at = self
+                    .get_kw_vec3(&st.kw, "at")?
+                    .ok_or_else(|| self.err(st.span, "move_to(...) requires at=(x,y,z)", None))?;
                 let dur = self.get_kw_num(&st.kw, "dur")?.unwrap_or(1.5).max(0.05);
-                let facing_deg = if self.get_kw_ident_or_str(&st.kw, "facing").as_deref() == Some("auto") {
-                    None
-                } else {
-                    self.get_kw_num(&st.kw, "facing")?
-                };
+                let facing_deg =
+                    if self.get_kw_ident_or_str(&st.kw, "facing").as_deref() == Some("auto") {
+                        None
+                    } else {
+                        self.get_kw_num(&st.kw, "facing")?
+                    };
                 let ease = self.parse_ease_kw(&st.kw, st.span)?;
                 actor.timeline.push(ActorOp::MoveTo {
                     at,
@@ -988,7 +1032,9 @@ impl Parser {
             other => Err(self.err(
                 st.span,
                 format!("unknown actor operator '{other}'"),
-                Some("valid actor ops: place, face, look_at, equip, tint, act, hold, wait, move_to"),
+                Some(
+                    "valid actor ops: place, face, look_at, equip, tint, act, hold, wait, move_to",
+                ),
             )),
         }
     }
@@ -1257,12 +1303,18 @@ impl Parser {
             _ => Err(self.err(
                 span,
                 format!("unknown shot size '{s}'"),
-                Some("valid shot sizes: ews, ws/wide, mls/cowboy, ms/medium, mcu, cu/close_up, ecu"),
+                Some(
+                    "valid shot sizes: ews, ws/wide, mls/cowboy, ms/medium, mcu, cu/close_up, ecu",
+                ),
             )),
         }
     }
 
-    fn parse_ease_kw(&self, kw: &[(String, Expr, Span)], span: Span) -> Result<EaseKind, MisenError> {
+    fn parse_ease_kw(
+        &self,
+        kw: &[(String, Expr, Span)],
+        span: Span,
+    ) -> Result<EaseKind, MisenError> {
         match self.get_kw_ident_or_str(kw, "ease").as_deref() {
             Some("smooth") | None => Ok(EaseKind::Smooth),
             Some("linear") => Ok(EaseKind::Linear),
@@ -1277,7 +1329,12 @@ impl Parser {
         }
     }
 
-    fn eval_target_ref(&self, e: &Expr, span: Span, default_anchor: Anchor) -> Result<TargetRef, MisenError> {
+    fn eval_target_ref(
+        &self,
+        e: &Expr,
+        span: Span,
+        default_anchor: Anchor,
+    ) -> Result<TargetRef, MisenError> {
         match e {
             Expr::Ident(actor) => Ok(TargetRef::ActorAnchor {
                 actor: actor.clone(),
@@ -1347,34 +1404,58 @@ impl Parser {
         Err(self.err(span, "expected 3D vector tuple (x, y, z)", None))
     }
 
-    fn get_kw_expr<'a>(&self, kw: &'a [(String, Expr, Span)], name: &str) -> Option<(&'a Expr, Span)> {
-        kw.iter().find(|(k, _, _)| k == name).map(|(_, e, sp)| (e, *sp))
+    fn get_kw_expr<'a>(
+        &self,
+        kw: &'a [(String, Expr, Span)],
+        name: &str,
+    ) -> Option<(&'a Expr, Span)> {
+        kw.iter()
+            .find(|(k, _, _)| k == name)
+            .map(|(_, e, sp)| (e, *sp))
     }
 
-    fn get_kw_num(&self, kw: &[(String, Expr, Span)], name: &str) -> Result<Option<f32>, MisenError> {
+    fn get_kw_num(
+        &self,
+        kw: &[(String, Expr, Span)],
+        name: &str,
+    ) -> Result<Option<f32>, MisenError> {
         match self.get_kw_expr(kw, name) {
             Some((e, sp)) => Ok(Some(self.eval_num(e, sp)?)),
             None => Ok(None),
         }
     }
 
-    fn get_kw_range(&self, kw: &[(String, Expr, Span)], name: &str) -> Result<Option<RangeVal>, MisenError> {
+    fn get_kw_range(
+        &self,
+        kw: &[(String, Expr, Span)],
+        name: &str,
+    ) -> Result<Option<RangeVal>, MisenError> {
         match self.get_kw_expr(kw, name) {
             Some((Expr::Number(n), _)) => Ok(Some(RangeVal::constant(*n))),
             Some((Expr::Range2(a, b), _)) => Ok(Some(RangeVal { start: *a, end: *b })),
-            Some((_, sp)) => Err(self.err(sp, format!("'{name}' expects a number or a..b range"), None)),
+            Some((_, sp)) => {
+                Err(self.err(sp, format!("'{name}' expects a number or a..b range"), None))
+            }
             None => Ok(None),
         }
     }
 
-    fn get_kw_vec3(&self, kw: &[(String, Expr, Span)], name: &str) -> Result<Option<Vec3>, MisenError> {
+    fn get_kw_vec3(
+        &self,
+        kw: &[(String, Expr, Span)],
+        name: &str,
+    ) -> Result<Option<Vec3>, MisenError> {
         match self.get_kw_expr(kw, name) {
             Some((e, sp)) => Ok(Some(self.eval_vec3(e, sp)?)),
             None => Ok(None),
         }
     }
 
-    fn get_kw_bool(&self, kw: &[(String, Expr, Span)], name: &str) -> Result<Option<bool>, MisenError> {
+    fn get_kw_bool(
+        &self,
+        kw: &[(String, Expr, Span)],
+        name: &str,
+    ) -> Result<Option<bool>, MisenError> {
         match self.get_kw_expr(kw, name) {
             Some((Expr::Bool(b), _)) => Ok(Some(*b)),
             Some((_, sp)) => Err(self.err(sp, format!("'{name}' expects true or false"), None)),
@@ -1403,7 +1484,11 @@ impl Parser {
         }
     }
 
-    fn reject_unknown_kwargs(&self, kw: &[(String, Expr, Span)], allowed: &[&str]) -> Result<(), MisenError> {
+    fn reject_unknown_kwargs(
+        &self,
+        kw: &[(String, Expr, Span)],
+        allowed: &[&str],
+    ) -> Result<(), MisenError> {
         for (k, _, sp) in kw {
             if !allowed.contains(&k.as_str()) {
                 return Err(self.err(

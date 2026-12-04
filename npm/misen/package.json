@@ -1,0 +1,37 @@
+{
+  "name": "misen",
+  "version": "0.1.0",
+  "description": "Zero-install launcher for Misen — pure-Rust headless 3D clay previz & multi-pass AI video control engine (clay/depth/normal/pose).",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/feifeifeimoon/misen.git",
+    "directory": "npm/misen"
+  },
+  "homepage": "https://github.com/feifeifeimoon/misen",
+  "bugs": {
+    "url": "https://github.com/feifeifeimoon/misen/issues"
+  },
+  "keywords": [
+    "3d",
+    "previz",
+    "storyboard",
+    "controlnet",
+    "ai-video",
+    "ai-agents",
+    "clay-render",
+    "wgpu",
+    "rust",
+    "dsl"
+  ],
+  "bin": {
+    "misen": "bin/misen.js"
+  },
+  "files": [
+    "bin/misen.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

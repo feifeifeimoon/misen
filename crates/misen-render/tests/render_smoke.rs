@@ -12,18 +12,38 @@ shot1 = cam(lens=50) | frame(hero, shot=ms, side=front_right) | cut(dur=1.0)
 "#;
     let ir = parse_misen(src).expect("parse");
     let reg = AssetRegistry::new(".");
-    let assets = load_scene_assets(&ir.stage, &ir.actors, &reg).expect("load bundled 53-bone assets");
+    let assets =
+        load_scene_assets(&ir.stage, &ir.actors, &reg).expect("load bundled 53-bone assets");
     let prov = DefaultMotionProvider::new(&reg);
     let eval = SceneEvaluator::compile_with_rigs(ir, assets.actor_rigs, &prov).expect("compile");
 
-    let renderer = HeadlessRenderer::new(&assets.mesh, 320, 180, &eval.ir().stage).expect("gpu init");
+    let renderer =
+        HeadlessRenderer::new(&assets.mesh, 320, 180, &eval.ir().stage).expect("gpu init");
     let aspect = 320.0 / 180.0;
 
     let f0 = eval.eval_frame(0.2, aspect);
     let f1 = eval.eval_frame(0.6, aspect); // inside SLERP crossfade window!
 
-    renderer.submit_frame(0, &f0.camera, &f0.bone_palette, &f0.actors, &eval.ir().stage, 1.0, true, true);
-    renderer.submit_frame(1, &f1.camera, &f1.bone_palette, &f1.actors, &eval.ir().stage, 1.0, true, true);
+    renderer.submit_frame(
+        0,
+        &f0.camera,
+        &f0.bone_palette,
+        &f0.actors,
+        &eval.ir().stage,
+        1.0,
+        true,
+        true,
+    );
+    renderer.submit_frame(
+        1,
+        &f1.camera,
+        &f1.bone_palette,
+        &f1.actors,
+        &eval.ir().stage,
+        1.0,
+        true,
+        true,
+    );
 
     let r0 = renderer.read_slot(0, true, true);
     let r1 = renderer.read_slot(1, true, true);
@@ -41,7 +61,10 @@ shot1 = cam(lens=50) | frame(hero, shot=ms, side=front_right) | cut(dur=1.0)
         .iter()
         .filter(|p| p[0] > 40)
         .count();
-    assert!(depth_nonzero > 500, "expected visible mannequin in depth pass, got {depth_nonzero} px");
+    assert!(
+        depth_nonzero > 500,
+        "expected visible mannequin in depth pass, got {depth_nonzero} px"
+    );
 
     // Verify animated .glb export is valid binary glTF 2.0
     let tmp_glb = std::env::temp_dir().join("misen_smoke_export.glb");

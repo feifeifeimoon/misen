@@ -145,7 +145,8 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
         let refs: Vec<&[u8]> = frames.iter().map(|v| v.as_slice()).collect();
         let tile_w = 426u32;
         let tile_h = ((tile_w as f32 / aspect).round() as u32).max(120);
-        let (gw, gh, rgba) = pose::compose_grid(&refs, job.width, job.height, 3, 3, tile_w, tile_h, 8);
+        let (gw, gh, rgba) =
+            pose::compose_grid(&refs, job.width, job.height, 3, 3, tile_w, tile_h, 8);
         pose::save_png(sheet_path, gw, gh, &rgba)?;
         sheet_ms = Some(ts.elapsed().as_secs_f64() * 1000.0);
         outputs.push(sheet_path.display().to_string());

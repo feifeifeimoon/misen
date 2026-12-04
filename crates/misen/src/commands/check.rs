@@ -6,7 +6,8 @@ use misen_rig::{load_scene_assets, run_diagnostics, DefaultMotionProvider, Scene
 
 #[derive(Args, Debug)]
 pub struct CheckArgs {
-    /// Path to .misen script, or '-' to read from stdin
+    /// Path to .misen script, or '-' to read from stdin (default when omitted)
+    #[arg(default_value = "-")]
     pub input: String,
 
     /// Fail with exit code 2 if any framing, foot penetration, or 180-deg axis warning occurs
@@ -40,8 +41,7 @@ pub fn run(args: CheckArgs) -> Result<i32, MisenError> {
     if args.json {
         println!(
             "{}",
-            serde_json::to_string_pretty(&report)
-                .map_err(|e| MisenError::Render(e.to_string()))?
+            serde_json::to_string_pretty(&report).map_err(|e| MisenError::Render(e.to_string()))?
         );
     } else {
         let status = if !args.strict || report.strict_ok {

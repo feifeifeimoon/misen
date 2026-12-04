@@ -49,15 +49,33 @@ const BUNDLED_ASSETS: &[AssetEntry] = &[
     AssetEntry {
         id: "male",
         kind: AssetKind::Mannequin,
-        tags: &["humanoid", "male", "man", "athletic", "clay", "mannequin", "53bone"],
+        tags: &[
+            "humanoid",
+            "male",
+            "man",
+            "athletic",
+            "clay",
+            "mannequin",
+            "53bone",
+        ],
         duration_s: None,
         license: "CC0-1.0",
-        description: "1.75m sculpted 53-bone CC0 male articulated clay mannequin (Quaternius Rigify)",
+        description:
+            "1.75m sculpted 53-bone CC0 male articulated clay mannequin (Quaternius Rigify)",
     },
     AssetEntry {
         id: "female",
         kind: AssetKind::Mannequin,
-        tags: &["humanoid", "female", "woman", "slim", "bjd", "clay", "mannequin", "53bone"],
+        tags: &[
+            "humanoid",
+            "female",
+            "woman",
+            "slim",
+            "bjd",
+            "clay",
+            "mannequin",
+            "53bone",
+        ],
         duration_s: None,
         license: "CC0-1.0",
         description: "1.66m sculpted 53-bone CC0 slender female BJD clay mannequin",
@@ -76,7 +94,8 @@ const BUNDLED_ASSETS: &[AssetEntry] = &[
         tags: &["weapon", "martial", "spear", "wushu", "polearm"],
         duration_s: None,
         license: "CC0-1.0",
-        description: "2.5m traditional martial arts wooden spear with steel blade and crimson tassel",
+        description:
+            "2.5m traditional martial arts wooden spear with steel blade and crimson tassel",
     },
     AssetEntry {
         id: "sword",
@@ -203,10 +222,18 @@ const BUNDLED_ASSETS: &[AssetEntry] = &[
     AssetEntry {
         id: "baduanjin",
         kind: AssetKind::Motion,
-        tags: &["qigong", "baduanjin", "martial", "wellness", "taiji", "routine"],
+        tags: &[
+            "qigong",
+            "baduanjin",
+            "martial",
+            "wellness",
+            "taiji",
+            "routine",
+        ],
         duration_s: Some(24.0),
         license: "CC0-1.0",
-        description: "Complete 24s continuous Eight Brocades (Baduanjin / 八段锦完整八式) Qigong routine",
+        description:
+            "Complete 24s continuous Eight Brocades (Baduanjin / 八段锦完整八式) Qigong routine",
     },
     AssetEntry {
         id: "martial_ready",
@@ -219,7 +246,9 @@ const BUNDLED_ASSETS: &[AssetEntry] = &[
     AssetEntry {
         id: "spear_spin_jump",
         kind: AssetKind::Motion,
-        tags: &["martial", "spear", "aerial", "jump", "spin", "kick", "wushu"],
+        tags: &[
+            "martial", "spear", "aerial", "jump", "spin", "kick", "wushu",
+        ],
         duration_s: Some(2.2),
         license: "CC0-1.0",
         description: "Explosive 360-degree leaping split kick with overhead spear twirl",
@@ -266,9 +295,7 @@ pub fn bundled_manifest() -> &'static [AssetEntry] {
 }
 
 pub fn find_bundled(kind: AssetKind, id: &str) -> Option<&'static AssetEntry> {
-    BUNDLED_ASSETS
-        .iter()
-        .find(|e| e.kind == kind && e.id == id)
+    BUNDLED_ASSETS.iter().find(|e| e.kind == kind && e.id == id)
 }
 
 pub fn has_bundled(kind: AssetKind, id: &str) -> bool {

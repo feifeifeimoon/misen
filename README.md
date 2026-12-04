@@ -12,6 +12,7 @@
 
 *Write 15 lines of declarative cinematography. Render synchronized `clay`, `depth`, `normal`, and `pose` videos in seconds — from an 8.4 MB single binary with zero Blender dependencies.*
 
+[![CI](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml/badge.svg)](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml)
 [![Rust](https://img.shields.io/badge/rust-1.82%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Binary Size](https://img.shields.io/badge/single%20binary-8.36%20MB-brightgreen.svg)](#benchmarks)
@@ -86,13 +87,37 @@ misen render examples/baduanjin_24s.misen -o output/ --passes clay,depth,normal,
 
 ## Quickstart
 
-### Prerequisites
+### Zero-Install via npm (Recommended)
 
-- **Rust 1.82+** (`cargo`)
-- A Vulkan, Metal, or DX12 GPU (integrated GPUs work great; `--glb` and `check` require no GPU)
-- **FFmpeg** on `PATH` (only needed when encoding `.mp4` videos; `--sheet` PNGs and `--glb` exports need no FFmpeg)
+No Rust toolchain or Blender required — run directly via `npx` with inline heredoc scripts:
+
+```bash
+npx -y misen render --strict --sheet preview.png --size 960x540 <<'EOF'
+stage = cyclorama(grey=0.84, shadow=0.72)
+      | aspect(16:9)
+      | light(preset=rembrandt, yaw=30, pitch=56, soft=0.84)
+
+hero  = mannequin("female", at=(0, 0, 0))
+      | tint(body=0.93, joint=0.78)
+      | act("baduanjin", dur=4.8, root=in_place, hand_pose=dance)
+
+shot1 = cam(lens=58)
+      | orbit((0, 1.04, 0), r=6.2, yaw=4..22, h=1.04)
+      | cut(dur=4.8)
+EOF
+```
+
+*(Downloads and SHA-256 verifies the prebuilt native binary for macOS arm64/x64, Linux x64/arm64, or Windows x64 on first run and caches it locally.)*
+
+### Prebuilt Binaries
+
+Download standalone single-file archives from [**GitHub Releases**](https://github.com/feifeifeimoon/misen/releases).
 
 ### Build from Source
+
+- **Rust 1.82+** (`cargo`)
+- A Vulkan, Metal, or DX12 GPU (integrated GPUs and software fallback adapters work; `--glb` and `check` need no GPU)
+- **FFmpeg** on `PATH` (only needed for `.mp4` encoding; `--sheet` PNGs and `--glb` exports need no FFmpeg)
 
 ```bash
 git clone https://github.com/feifeifeimoon/misen.git
@@ -106,10 +131,10 @@ The standalone executable is built at `target/release/misen` (`target\release\mi
 
 | Command | Description |
 | :--- | :--- |
-| `misen check <file\|-> [--strict] [--json] [--fps 30]` | Parse, validate, and run `< 5ms` CPU FK framing, headroom, foot-penetration, and 180° rule diagnostics |
-| `misen render <file\|-> --sheet <out.png> [--size 960x540]` | Render a 3×3 keyframe storyboard contact sheet (`~140ms`) |
-| `misen render <file\|-> -o <dir> --passes clay,depth,normal,pose` | Single-pass GPU MRT multi-channel H.264 MP4 export (`--size`, `--fps`, `--motion-blur`) |
-| `misen render <file\|-> --glb <out.glb> [--fps 30]` | Zero-GPU baked animated `.glb` export (skinned meshes + camera) |
+| `misen check [file\|-] [--strict] [--json] [--fps 30]` | Parse, validate, and run `< 5ms` CPU FK framing, headroom, foot-penetration, and 180° rule diagnostics (reads `stdin` when omitted) |
+| `misen render [file\|-] --sheet <out.png> [--size 960x540]` | Render a 3×3 keyframe storyboard contact sheet (`~140ms`) |
+| `misen render [file\|-] -o <dir> --passes clay,depth,normal,pose` | Single-pass GPU MRT multi-channel H.264 MP4 export (`--size`, `--fps`, `--motion-blur`) |
+| `misen render [file\|-] --glb <out.glb> [--fps 30]` | Zero-GPU baked animated `.glb` export (skinned meshes + camera) |
 | `misen assets [query] [--kind mannequin\|prop\|motion] [--json]` | Discover built-in mannequins, props, and motions |
 | `misen spec [--gbnf]` | Print concise DSL syntax reference or formal GBNF grammar for constrained decoding |
 

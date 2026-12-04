@@ -111,10 +111,7 @@ impl Pose {
 
     pub fn lerp(&self, other: &Self, t: f32) -> Self {
         let mut rots = [Quat::IDENTITY; BONES_PER_ACTOR];
-        for (dst, (a, b)) in rots
-            .iter_mut()
-            .zip(self.rots.iter().zip(other.rots.iter()))
-        {
+        for (dst, (a, b)) in rots.iter_mut().zip(self.rots.iter().zip(other.rots.iter())) {
             *dst = a.slerp(*b, t);
         }
         Self {
@@ -210,11 +207,7 @@ pub fn eval_actor_fk(
 
 /// Map external rig joint names (Mixamo, Rigify DEF-*, VRM, UE Mannequin, CMU BVH) to standard 24-bone Humanoid.
 pub fn map_bone_name(raw: &str) -> Option<Bone> {
-    let mut s = raw
-        .rsplit(':')
-        .next()
-        .unwrap_or(raw)
-        .to_ascii_lowercase();
+    let mut s = raw.rsplit(':').next().unwrap_or(raw).to_ascii_lowercase();
     if let Some(stripped) = s.strip_prefix("def-") {
         s = stripped.to_string();
     } else if let Some(stripped) = s.strip_prefix("def_") {

@@ -87,29 +87,37 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
                 p.rots[Bone::RThigh as usize] = eul(18.0 * thrust - 28.0 * crouch, -12.0, -10.0);
                 p.rots[Bone::RShin as usize] = eul(36.0 * crouch + 12.0, 0.0, 0.0);
                 p.rots[Bone::RFoot as usize] = eul(-12.0 * crouch, 0.0, 0.0);
-                p.rots[Bone::RUpperArm as usize] = eul(-32.0 - 52.0 * thrust, -20.0 + 30.0 * thrust, -18.0);
+                p.rots[Bone::RUpperArm as usize] =
+                    eul(-32.0 - 52.0 * thrust, -20.0 + 30.0 * thrust, -18.0);
                 p.rots[Bone::RForearm as usize] = eul(-70.0 + 50.0 * thrust, 0.0, 0.0);
-                p.rots[Bone::LUpperArm as usize] = eul(-58.0 - 18.0 * thrust, 22.0 - 10.0 * thrust, 14.0);
+                p.rots[Bone::LUpperArm as usize] =
+                    eul(-58.0 - 18.0 * thrust, 22.0 - 10.0 * thrust, 14.0);
                 p.rots[Bone::LForearm as usize] = eul(-45.0 + 22.0 * thrust, 0.0, 0.0);
-                p.rots[Bone::WeaponR as usize] = eul(-12.0 + 18.0 * thrust, -10.0 + 18.0 * thrust, 0.0);
+                p.rots[Bone::WeaponR as usize] =
+                    eul(-12.0 + 18.0 * thrust, -10.0 + 18.0 * thrust, 0.0);
             }
             "spear_spin_jump" => {
                 let air = (u * PI).sin().max(0.0);
                 let spin = 26.0 + 360.0 * smoothstep(0.08, 0.92, u);
-                let y = 0.95 + 0.78 * air.powf(0.85) - 0.14 * (1.0 - air) * smoothstep(0.75, 1.0, u);
+                let y =
+                    0.95 + 0.78 * air.powf(0.85) - 0.14 * (1.0 - air) * smoothstep(0.75, 1.0, u);
                 p.root_pos = Vec3::new(0.22 * (u * PI).sin(), y, 0.65 * u);
                 p.rots[Bone::Pelvis as usize] = eul(14.0 * air, spin, -15.0 * air);
                 p.rots[Bone::Spine as usize] = eul(8.0 * air, 14.0 * air, 6.0 * air);
                 p.rots[Bone::Chest as usize] = eul(-10.0 * air, 20.0 * air, 10.0 * air);
                 p.rots[Bone::Head as usize] = eul(-6.0, -20.0 * air, 0.0);
-                p.rots[Bone::LThigh as usize] = eul(-85.0 * air - 18.0 * (1.0 - air), 10.0, 24.0 * air);
+                p.rots[Bone::LThigh as usize] =
+                    eul(-85.0 * air - 18.0 * (1.0 - air), 10.0, 24.0 * air);
                 p.rots[Bone::LShin as usize] = eul(18.0 * air + 40.0 * (1.0 - air), 0.0, 0.0);
-                p.rots[Bone::RThigh as usize] = eul(52.0 * air - 20.0 * (1.0 - air), -10.0, -22.0 * air);
+                p.rots[Bone::RThigh as usize] =
+                    eul(52.0 * air - 20.0 * (1.0 - air), -10.0, -22.0 * air);
                 p.rots[Bone::RShin as usize] = eul(70.0 * air + 40.0 * (1.0 - air), 0.0, 0.0);
                 let twirl = u * 720.0;
-                p.rots[Bone::RUpperArm as usize] = eul(-128.0 * air - 42.0 * (1.0 - air), 15.0, -30.0 * air);
+                p.rots[Bone::RUpperArm as usize] =
+                    eul(-128.0 * air - 42.0 * (1.0 - air), 15.0, -30.0 * air);
                 p.rots[Bone::RForearm as usize] = eul(-28.0, 0.0, 0.0);
-                p.rots[Bone::LUpperArm as usize] = eul(-110.0 * air - 48.0 * (1.0 - air), -18.0, 34.0 * air);
+                p.rots[Bone::LUpperArm as usize] =
+                    eul(-110.0 * air - 48.0 * (1.0 - air), -18.0, 34.0 * air);
                 p.rots[Bone::LForearm as usize] = eul(-30.0, 0.0, 0.0);
                 p.rots[Bone::WeaponR as usize] = eul(twirl * 0.25, 22.0, twirl);
             }
@@ -117,20 +125,39 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
                 let lunge = smoothstep(0.0, 0.35, u) * (1.0 - smoothstep(0.55, 0.85, u));
                 let settle = smoothstep(0.55, 0.90, u);
                 let yaw = 26.0 - 45.0 * lunge + 28.0 * settle;
-                p.root_pos = Vec3::new(-0.18 * settle, 0.95 - 0.18 * lunge, 0.35 * lunge - 0.15 * settle);
+                p.root_pos = Vec3::new(
+                    -0.18 * settle,
+                    0.95 - 0.18 * lunge,
+                    0.35 * lunge - 0.15 * settle,
+                );
                 p.rots[Bone::Pelvis as usize] = eul(15.0 * lunge + 3.0 * settle, yaw, 0.0);
-                p.rots[Bone::Spine as usize] = eul(14.0 * lunge - 5.0 * settle, -16.0 * lunge + 10.0 * settle, 0.0);
-                p.rots[Bone::Chest as usize] = eul(8.0 * lunge - 6.0 * settle, -18.0 * lunge + 15.0 * settle, 0.0);
-                p.rots[Bone::Head as usize] = eul(-10.0 * lunge + 3.0 * settle, -14.0 * settle, 0.0);
+                p.rots[Bone::Spine as usize] = eul(
+                    14.0 * lunge - 5.0 * settle,
+                    -16.0 * lunge + 10.0 * settle,
+                    0.0,
+                );
+                p.rots[Bone::Chest as usize] = eul(
+                    8.0 * lunge - 6.0 * settle,
+                    -18.0 * lunge + 15.0 * settle,
+                    0.0,
+                );
+                p.rots[Bone::Head as usize] =
+                    eul(-10.0 * lunge + 3.0 * settle, -14.0 * settle, 0.0);
                 p.rots[Bone::LThigh as usize] = eul(-54.0 * lunge - 12.0 * settle, 12.0, 14.0);
                 p.rots[Bone::LShin as usize] = eul(68.0 * lunge + 16.0 * settle, 0.0, 0.0);
                 p.rots[Bone::RThigh as usize] = eul(26.0 * lunge - 10.0 * settle, -10.0, -14.0);
                 p.rots[Bone::RShin as usize] = eul(34.0 * lunge + 14.0 * settle, 0.0, 0.0);
-                p.rots[Bone::RUpperArm as usize] = eul(-48.0 * lunge + 22.0 * settle, -28.0 * settle, -42.0 * settle - 16.0);
+                p.rots[Bone::RUpperArm as usize] = eul(
+                    -48.0 * lunge + 22.0 * settle,
+                    -28.0 * settle,
+                    -42.0 * settle - 16.0,
+                );
                 p.rots[Bone::RForearm as usize] = eul(-40.0 * lunge - 16.0 * settle, 0.0, 0.0);
-                p.rots[Bone::LUpperArm as usize] = eul(-32.0 * lunge - 15.0 * settle, 20.0, 56.0 * settle + 14.0);
+                p.rots[Bone::LUpperArm as usize] =
+                    eul(-32.0 * lunge - 15.0 * settle, 20.0, 56.0 * settle + 14.0);
                 p.rots[Bone::LForearm as usize] = eul(-22.0, 0.0, 0.0);
-                p.rots[Bone::WeaponR as usize] = eul(-22.0 * lunge + 10.0 * settle, 28.0 * settle, 10.0 * lunge);
+                p.rots[Bone::WeaponR as usize] =
+                    eul(-22.0 * lunge + 10.0 * settle, 28.0 * settle, 10.0 * lunge);
             }
             "guard_idle" => {
                 let breathe = (t * 3.0).sin();
@@ -152,7 +179,8 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
                 let recover = smoothstep(0.60, 1.0, u);
                 let lean = evade * (1.0 - 0.5 * recover);
                 p.root_pos = Vec3::new(0.28 * evade, 0.94 - 0.12 * lean, -0.85 * evade);
-                p.rots[Bone::Pelvis as usize] = eul(-12.0 * lean, -35.0 * evade + 15.0 * recover, 10.0 * lean);
+                p.rots[Bone::Pelvis as usize] =
+                    eul(-12.0 * lean, -35.0 * evade + 15.0 * recover, 10.0 * lean);
                 p.rots[Bone::Spine as usize] = eul(-16.0 * lean, 12.0 * lean, 0.0);
                 p.rots[Bone::Chest as usize] = eul(-10.0 * lean, 18.0 * lean, 0.0);
                 p.rots[Bone::LThigh as usize] = eul(-32.0 * lean, 10.0, 12.0);
@@ -343,7 +371,11 @@ impl SceneEvaluator {
             if let Some(ref place) = a.place {
                 if let Some((side, ref target_name)) = place.relation {
                     let tp = resolved_pos.get(target_name).copied().unwrap_or(Vec3::ZERO);
-                    let ty = resolved_yaw.get(target_name).copied().unwrap_or(0.0).to_radians();
+                    let ty = resolved_yaw
+                        .get(target_name)
+                        .copied()
+                        .unwrap_or(0.0)
+                        .to_radians();
                     let fwd = Vec3::new(ty.sin(), 0.0, ty.cos());
                     let right = Vec3::new(ty.cos(), 0.0, -ty.sin());
                     let dir = match side {
@@ -441,7 +473,13 @@ impl SceneEvaluator {
                             RootMode::KeepXz => accum_xz,
                             RootMode::InPlace | RootMode::Reset => Vec3::ZERO,
                         };
-                        let end_t = sample_window_time(*dur * *speed, *clip_in, *clip_out, resolved_clip.duration(), *looped);
+                        let end_t = sample_window_time(
+                            *dur * *speed,
+                            *clip_in,
+                            *clip_out,
+                            resolved_clip.duration(),
+                            *looped,
+                        );
                         let end_sample = resolved_clip.sample(end_t, *looped);
                         let mut end_pose = end_sample;
                         let delta_xz = Vec3::new(
@@ -602,7 +640,11 @@ impl SceneEvaluator {
             .unwrap_or_else(|| (self.ir.shots.len() - 1, self.ir.shots.last().unwrap()));
 
         let local_u = ((edit_t - shot.t_start) / shot.duration()).clamp(0.0, 1.0);
-        let shot_base_world = self.shot_world_starts.get(shot_idx).copied().unwrap_or(shot.t_start);
+        let shot_base_world = self
+            .shot_world_starts
+            .get(shot_idx)
+            .copied()
+            .unwrap_or(shot.t_start);
         let world_t = shot_base_world + map_shot_time(&shot.speed, local_u, shot.duration());
 
         let mut bone_palette = [Mat4::IDENTITY; MAX_SCENE_BONES];
@@ -618,7 +660,9 @@ impl SceneEvaluator {
             .map(|a| (a.name.clone(), a.anchor_pos(Anchor::Head)))
             .collect();
         for (idx, a) in self.actors.iter().enumerate() {
-            if let (Some(ref target_ref), ActorRigKind::NativeGltf(ref native)) = (&a.look_at, &a.rig) {
+            if let (Some(ref target_ref), ActorRigKind::NativeGltf(ref native)) =
+                (&a.look_at, &a.rig)
+            {
                 let target_pt = match target_ref {
                     TargetRef::ActorAnchor { actor, .. } => actor_anchors
                         .get(actor)
@@ -661,8 +705,8 @@ impl SceneEvaluator {
                 .min(((edit_t - shot.t_start) / shot.transition.fade_in).clamp(0.0, 1.0));
         }
         if shot.transition.fade_out > 1e-4 {
-            fade_factor = fade_factor
-                .min(((shot.t_end - edit_t) / shot.transition.fade_out).clamp(0.0, 1.0));
+            fade_factor =
+                fade_factor.min(((shot.t_end - edit_t) / shot.transition.fade_out).clamp(0.0, 1.0));
         }
 
         FrameState {
@@ -688,9 +732,7 @@ impl SceneEvaluator {
                 palette[*bone_base..*bone_base + count].copy_from_slice(&eval.skin_mats[..count]);
                 eval
             }
-            ActorRigKind::NativeGltf(native) => {
-                self.eval_native_gltf_actor(a, native, t, palette)
-            }
+            ActorRigKind::NativeGltf(native) => self.eval_native_gltf_actor(a, native, t, palette),
         }
     }
 
@@ -719,16 +761,14 @@ impl SceneEvaluator {
 
         let mut world_mats = if let Some(idx) = active_idx {
             let seg = &a.segments[idx];
-            let cur_mats = eval_native_segment_at(
-                a,
-                native,
-                idx,
-                t,
-                actor_xform,
-                self.walk_clip.as_ref(),
-            );
+            let cur_mats =
+                eval_native_segment_at(a, native, idx, t, actor_xform, self.walk_clip.as_ref());
 
-            if idx > 0 && seg.blend > 1e-4 && (t - seg.t_start) >= 0.0 && (t - seg.t_start) < seg.blend {
+            if idx > 0
+                && seg.blend > 1e-4
+                && (t - seg.t_start) >= 0.0
+                && (t - seg.t_start) < seg.blend
+            {
                 let prev_seg = &a.segments[idx - 1];
                 let prev_mats = eval_native_segment_at(
                     a,
@@ -844,7 +884,8 @@ impl SceneEvaluator {
             let el_pos = eval.joint_pos[Bone::LForearm as usize];
             let ha_pos = eval.joint_pos[Bone::LHand as usize];
             let pole = eval.joint_pos[Bone::Chest as usize] + Vec3::new(0.4, -0.3, -0.4);
-            let (new_el, new_ha) = solve_two_bone_positions(sh_pos, el_pos, ha_pos, grip_target, pole);
+            let (new_el, new_ha) =
+                solve_two_bone_positions(sh_pos, el_pos, ha_pos, grip_target, pole);
 
             let parent_rot = Quat::from_mat4(&eval.world_mats[Bone::LShoulder as usize]);
             let delta_u = rotation_between(el_pos - sh_pos, new_el - sh_pos);
@@ -878,7 +919,9 @@ fn sample_window_time(
     looped: bool,
 ) -> f32 {
     let start = clip_in.clamp(0.0, clip_dur);
-    let end = clip_out.unwrap_or(clip_dur).clamp(start + 1e-4, clip_dur.max(start + 1e-4));
+    let end = clip_out
+        .unwrap_or(clip_dur)
+        .clamp(start + 1e-4, clip_dur.max(start + 1e-4));
     let win = (end - start).max(1e-4);
     let off = if looped {
         elapsed.rem_euclid(win)
@@ -891,8 +934,11 @@ fn sample_window_time(
 fn eval_native_rest_pose(native: &NativeGltfRig, actor_xform: Mat4) -> Vec<Mat4> {
     let mut world_mats = vec![Mat4::IDENTITY; native.joint_count];
     for &j in &native.eval_order {
-        let local =
-            Mat4::from_scale_rotation_translation(native.rest_s[j], native.rest_r[j], native.rest_t[j]);
+        let local = Mat4::from_scale_rotation_translation(
+            native.rest_s[j],
+            native.rest_r[j],
+            native.rest_t[j],
+        );
         world_mats[j] = match native.parent[j] {
             Some(p) => world_mats[p] * local,
             None => actor_xform * local,
@@ -939,14 +985,14 @@ fn eval_native_retargeted_clip(
 
     for &j in &native.eval_order {
         if j == native.hip_joint {
-            let wrot = (yaw_q * deltas[Bone::Pelvis as usize] * native.rest_world_rot[j]).normalize();
-            world_mats[j] = Mat4::from_scale_rotation_translation(
-                Vec3::splat(s),
-                wrot,
-                target_hip_world,
-            );
+            let wrot =
+                (yaw_q * deltas[Bone::Pelvis as usize] * native.rest_world_rot[j]).normalize();
+            world_mats[j] =
+                Mat4::from_scale_rotation_translation(Vec3::splat(s), wrot, target_hip_world);
         } else if let Some(hbone) = native.mapped_humanoid[j] {
-            let p_mat = native.parent[j].map(|p| world_mats[p]).unwrap_or(actor_xform);
+            let p_mat = native.parent[j]
+                .map(|p| world_mats[p])
+                .unwrap_or(actor_xform);
             let pos = p_mat.transform_point3(native.rest_t[j]);
             let wrot = (yaw_q * deltas[hbone as usize] * native.rest_world_rot[j]).normalize();
             world_mats[j] = Mat4::from_scale_rotation_translation(Vec3::splat(s), wrot, pos);
@@ -1016,7 +1062,8 @@ fn precompute_foot_locks(
     let mut r_pos = Vec::with_capacity(n);
     for f in 0..n {
         let local_t = f as f32 / fps;
-        let sample_t = sample_window_time(local_t * speed, clip_in, clip_out, clip.duration(), looped);
+        let sample_t =
+            sample_window_time(local_t * speed, clip_in, clip_out, clip.duration(), looped);
         let wm = eval_native_retargeted_clip(
             native,
             clip,
@@ -1116,8 +1163,20 @@ fn apply_native_foot_ik(native: &NativeGltfRig, world_mats: &mut [Mat4], lock: &
     };
 
     for (th_b, sh_b, ft_b, target, w) in [
-        (Bone::LThigh, Bone::LShin, Bone::LFoot, lock.l_target, lock.l_weight),
-        (Bone::RThigh, Bone::RShin, Bone::RFoot, lock.r_target, lock.r_weight),
+        (
+            Bone::LThigh,
+            Bone::LShin,
+            Bone::LFoot,
+            lock.l_target,
+            lock.l_weight,
+        ),
+        (
+            Bone::RThigh,
+            Bone::RShin,
+            Bone::RFoot,
+            lock.r_target,
+            lock.r_weight,
+        ),
     ] {
         if w <= 0.01 {
             continue;
@@ -1262,7 +1321,14 @@ fn eval_native_segment_at(
             for prev_idx in (0..seg_idx).rev() {
                 if !matches!(a.segments[prev_idx].kind, SegmentKind::Hold { .. }) {
                     let prev_end = a.segments[prev_idx].t_end;
-                    return eval_native_segment_at(a, native, prev_idx, prev_end, actor_xform, walk_clip);
+                    return eval_native_segment_at(
+                        a,
+                        native,
+                        prev_idx,
+                        prev_end,
+                        actor_xform,
+                        walk_clip,
+                    );
                 }
             }
             eval_native_rest_pose(native, actor_xform)
@@ -1352,7 +1418,8 @@ fn apply_native_two_hand_ik(native: &NativeGltfRig, world_mats: &mut [Mat4]) {
     let sh_pos = world_mats[l_ua].w_axis.truncate();
     let el_pos = world_mats[l_fa].w_axis.truncate();
     let ha_pos = world_mats[l_ha].w_axis.truncate();
-    let pole = chest_pos + (el_pos - chest_pos).normalize_or_zero() * 0.45 + Vec3::new(0.0, -0.35, -0.25);
+    let pole =
+        chest_pos + (el_pos - chest_pos).normalize_or_zero() * 0.45 + Vec3::new(0.0, -0.35, -0.25);
 
     let (new_el, new_ha) = solve_two_bone_positions(sh_pos, el_pos, ha_pos, grip_target, pole);
     let delta_u = rotation_between(el_pos - sh_pos, new_el - sh_pos);

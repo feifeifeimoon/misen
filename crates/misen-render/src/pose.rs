@@ -187,8 +187,7 @@ pub fn compose_grid(
         for ty in 0..tile_h {
             let sy = (ty as f32 / tile_h as f32 * src_h as f32).min((src_h - 1) as f32) as u32;
             for tx in 0..tile_w {
-                let sx =
-                    (tx as f32 / tile_w as f32 * src_w as f32).min((src_w - 1) as f32) as u32;
+                let sx = (tx as f32 / tile_w as f32 * src_w as f32).min((src_w - 1) as f32) as u32;
                 let s_idx = ((sy * src_w + sx) * 4) as usize;
                 let d_idx = (((oy + ty) * out_w + (ox + tx)) * 4) as usize;
                 out[d_idx..d_idx + 4].copy_from_slice(&frame[s_idx..s_idx + 4]);

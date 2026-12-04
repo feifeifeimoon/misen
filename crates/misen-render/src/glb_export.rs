@@ -210,14 +210,18 @@ pub fn export_animated_glb(
     // Camera animation channels
     let bv_ct = push_bv(cast_slice(&cam_t), None);
     let acc_ct = accessors.len();
-    accessors.push(json!({"bufferView": bv_ct, "componentType": 5126, "count": num_frames, "type": "VEC3"}));
+    accessors.push(
+        json!({"bufferView": bv_ct, "componentType": 5126, "count": num_frames, "type": "VEC3"}),
+    );
     let s_ct = samplers.len();
     samplers.push(json!({"input": acc_time, "output": acc_ct, "interpolation": "LINEAR"}));
     channels.push(json!({"sampler": s_ct, "target": {"node": 1, "path": "translation"}}));
 
     let bv_cr = push_bv(cast_slice(&cam_r), None);
     let acc_cr = accessors.len();
-    accessors.push(json!({"bufferView": bv_cr, "componentType": 5126, "count": num_frames, "type": "VEC4"}));
+    accessors.push(
+        json!({"bufferView": bv_cr, "componentType": 5126, "count": num_frames, "type": "VEC4"}),
+    );
     let s_cr = samplers.len();
     samplers.push(json!({"input": acc_time, "output": acc_cr, "interpolation": "LINEAR"}));
     channels.push(json!({"sampler": s_cr, "target": {"node": 1, "path": "rotation"}}));

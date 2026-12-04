@@ -9,7 +9,8 @@ use std::path::PathBuf;
 
 #[derive(Args, Debug)]
 pub struct RenderArgs {
-    /// Path to .misen script, or '-' to read from stdin
+    /// Path to .misen script, or '-' to read from stdin (default when omitted)
+    #[arg(default_value = "-")]
     pub input: String,
 
     /// Output MP4 file (for single clay pass) or output directory (for multi-pass)
@@ -60,9 +61,14 @@ struct RenderJsonOut {
 }
 
 fn parse_size(raw: &str) -> Result<(u32, u32), MisenError> {
-    let (w, h) = raw.split_once('x').or_else(|| raw.split_once('X')).ok_or_else(|| {
-        MisenError::Render(format!("invalid --size '{raw}' (expected WxH like 1280x720)"))
-    })?;
+    let (w, h) = raw
+        .split_once('x')
+        .or_else(|| raw.split_once('X'))
+        .ok_or_else(|| {
+            MisenError::Render(format!(
+                "invalid --size '{raw}' (expected WxH like 1280x720)"
+            ))
+        })?;
     let w: u32 = w
         .parse()
         .map_err(|_| MisenError::Render(format!("invalid width in --size '{raw}'")))?;

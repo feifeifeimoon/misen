@@ -83,7 +83,9 @@ s1 = cam(lens=50) | frame(hero, shot=ms) | cut(dur=1.0)
     let err2 = parse_misen(bad_kw).unwrap_err();
     assert_eq!(err2.exit_code(), 2);
     assert!(err2.to_string().contains("2:"));
-    assert!(err2.to_string().contains("unknown keyword argument 'bogus'"));
+    assert!(err2
+        .to_string()
+        .contains("unknown keyword argument 'bogus'"));
 }
 
 #[test]

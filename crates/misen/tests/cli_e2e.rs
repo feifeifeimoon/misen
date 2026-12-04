@@ -53,7 +53,10 @@ fn cli_check_stdin_reports_syntax_error_with_exit_2() {
 
 #[test]
 fn cli_check_and_render_sheet_on_example_scene() {
-    let example = format!("{}/../../examples/spear_duel.misen", env!("CARGO_MANIFEST_DIR"));
+    let example = format!(
+        "{}/../../examples/spear_duel.misen",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let chk = Command::new(misen_bin())
         .args(["check", &example, "--json"])
         .output()
@@ -89,7 +92,14 @@ fn cli_check_and_render_sheet_on_example_scene() {
     let tmp_glb = std::env::temp_dir().join("misen_cli_e2e.glb");
     let _ = std::fs::remove_file(&tmp_glb);
     let glb_out = Command::new(misen_bin())
-        .args(["render", &example, "--glb", tmp_glb.to_str().unwrap(), "--fps", "10"])
+        .args([
+            "render",
+            &example,
+            "--glb",
+            tmp_glb.to_str().unwrap(),
+            "--fps",
+            "10",
+        ])
         .output()
         .expect("run misen render --glb");
     assert!(glb_out.status.success());
@@ -103,4 +113,62 @@ fn cli_check_and_render_sheet_on_example_scene() {
         .expect("run misen check --fps 0");
     assert!(!bad_fps.status.success());
     assert!(String::from_utf8_lossy(&bad_fps.stderr).contains("invalid --fps"));
+}
+
+#[test]
+fn cli_stdin_default_omitted_input_works_for_check_and_render() {
+    let script = r#"
+stage = cyclorama(grey=0.84) | aspect(16:9) | light(preset=studio)
+hero  = mannequin("female", at=(0, 0, 0)) | act("baduanjin", dur=1.2, root=in_place, hand_pose=dance)
+shot1 = cam(lens=58) | orbit((0, 1.04, 0), r=6.0, yaw=4..16, h=1.04) | cut(dur=1.2)
+"#;
+
+    let mut chk = Command::new(misen_bin())
+        .args(["check", "--strict", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn misen check");
+    chk.stdin
+        .as_mut()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    let chk_out = chk.wait_with_output().unwrap();
+    assert!(
+        chk_out.status.success(),
+        "stdin check failed: {}",
+        String::from_utf8_lossy(&chk_out.stderr)
+    );
+
+    let tmp_sheet = std::env::temp_dir().join("misen_cli_stdin_sheet.png");
+    let _ = std::fs::remove_file(&tmp_sheet);
+    let mut ren = Command::new(misen_bin())
+        .args([
+            "render",
+            "--strict",
+            "--sheet",
+            tmp_sheet.to_str().unwrap(),
+            "--size",
+            "320x180",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn misen render");
+    ren.stdin
+        .as_mut()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    let ren_out = ren.wait_with_output().unwrap();
+    assert!(
+        ren_out.status.success(),
+        "stdin render failed: {}",
+        String::from_utf8_lossy(&ren_out.stderr)
+    );
+    assert!(tmp_sheet.exists() && std::fs::metadata(&tmp_sheet).unwrap().len() > 2000);
+    let _ = std::fs::remove_file(&tmp_sheet);
 }
