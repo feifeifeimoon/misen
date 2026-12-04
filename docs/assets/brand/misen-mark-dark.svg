@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Misen logo mark (dark theme)</title>
+  <g id="viewfinder" fill="#F06440">
+    <path d="M 36 32 H 84 V 52 H 42 A 2 2 0 0 0 40 54 V 96 H 20 V 48 A 16 16 0 0 1 36 32 Z"/>
+    <path d="M 220 32 A 16 16 0 0 1 236 48 V 96 H 216 V 54 A 2 2 0 0 0 214 52 H 172 V 32 Z"/>
+    <path d="M 20 160 H 40 V 202 A 2 2 0 0 0 42 204 H 84 V 224 H 36 A 16 16 0 0 1 20 208 Z"/>
+    <path d="M 216 160 H 236 V 208 A 16 16 0 0 1 220 224 H 172 V 204 H 214 A 2 2 0 0 0 216 202 Z"/>
+  </g>
+  <g id="monogram" fill="#F4F4F5">
+    <path d="M 64 180 V 76 H 96 L 128 108 L 160 76 H 192 V 180 H 166 V 108 L 128 146 L 90 108 V 180 Z"/>
+  </g>
+</svg>

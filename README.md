@@ -1,6 +1,12 @@
 <div align="center">
 
-# Misen
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/misen-logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/misen-logo-light.svg" />
+  <img alt="Misen" src="docs/assets/brand/misen-logo-light.svg" width="300" />
+</picture>
+
+<br />
 
 **AI-native headless 3D clay previz & multi-pass AI video control engine in pure Rust.**
 

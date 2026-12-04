@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Misen logo mark (small-size cut for 16-32px icons)</title>
+  <!-- Bolder 26u brackets & simplified bold M optimized for 16px-32px legibility -->
+  <g id="viewfinder" fill="#D94E2A">
+    <path d="M 36 20 H 92 V 46 H 46 V 92 H 20 V 36 A 16 16 0 0 1 36 20 Z"/>
+    <path d="M 220 20 A 16 16 0 0 1 236 36 V 92 H 210 V 46 H 164 V 20 Z"/>
+    <path d="M 20 164 H 46 V 210 H 92 V 236 H 36 A 16 16 0 0 1 20 220 Z"/>
+    <path d="M 210 164 H 236 V 220 A 16 16 0 0 1 220 236 H 164 V 210 H 210 Z"/>
+  </g>
+  <g id="monogram" fill="#161618">
+    <path d="M 62 184 V 72 H 96 L 128 104 L 160 72 H 194 V 184 H 164 V 112 L 128 148 L 92 112 V 184 Z"/>
+  </g>
+</svg>
