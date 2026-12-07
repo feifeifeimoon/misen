@@ -94,6 +94,8 @@ misen render examples/baduanjin_24s.misen -o output/ --passes clay,depth,normal,
 
 No Rust toolchain or Blender needed — pipe a script straight into `npx`:
 
+**macOS / Linux (bash / zsh)**
+
 ```bash
 npx -y misen-3d render --strict --sheet preview.png --size 960x540 <<'EOF'
 stage = cyclorama(grey=0.84, shadow=0.72)
@@ -108,6 +110,24 @@ shot1 = cam(lens=58)
       | orbit((0, 1.04, 0), r=6.2, yaw=4..22, h=1.04)
       | cut(dur=4.8)
 EOF
+```
+
+**Windows (PowerShell)**
+
+```powershell
+@'
+stage = cyclorama(grey=0.84, shadow=0.72)
+      | aspect(16:9)
+      | light(preset=rembrandt, yaw=30, pitch=56, soft=0.84)
+
+hero  = mannequin("female", at=(0, 0, 0))
+      | tint(body=0.93, joint=0.78)
+      | act("baduanjin", dur=4.8, root=in_place, hand_pose=dance)
+
+shot1 = cam(lens=58)
+      | orbit((0, 1.04, 0), r=6.2, yaw=4..22, h=1.04)
+      | cut(dur=4.8)
+'@ | npx -y misen-3d render --strict --sheet preview.png --size 960x540
 ```
 
 *(On first run, `misen-3d` downloads and SHA-256 verifies the prebuilt binary for macOS arm64/x64, Linux x64/arm64, or Windows x64 and caches it locally. Or install globally with `npm install -g misen-3d` to use the `misen` command directly.)*
