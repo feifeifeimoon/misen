@@ -19,6 +19,8 @@
 [![Binary Size](https://img.shields.io/badge/single%20binary-8.36%20MB-brightgreen.svg)](#benchmarks)
 [![Rendering](https://img.shields.io/badge/backend-wgpu%20(Vulkan%2FMetal%2FDX12)-purple.svg)](https://wgpu.rs)
 
+**English** · [简体中文](README_CN.md)
+
 <br />
 
 <img src="docs/assets/misen_4pass_demo.gif" alt="Misen 4-pass synchronized render: clay, depth, normal, pose" width="840" />
@@ -202,6 +204,7 @@ misen/
 │   ├── misen-rig/      # 53/24-bone FK, BVH/glTF retargeting, 2-Bone IK, Foot Locking, Baduanjin
 │   ├── misen-render/   # Headless wgpu 4× MSAA MRT renderer, FFmpeg MP4 pipe & GLB exporter
 │   └── misen/          # CLI entrypoint (check / render / assets / spec)
+├── npm/misen/          # Zero-dependency npm launcher package (misen-3d)
 ├── examples/           # 5 ready-to-run .misen scripts & sample CMU mocap BVH
 ├── grammar/            # Formal GBNF grammar (misen_pipe.gbnf)
 ├── skills/misen/       # Agent Skill (SKILL.md + full DSL specification)
