@@ -5,7 +5,9 @@ description: Direct, validate, and render headless 3D clay previz videos and mul
 
 # Misen — Headless 3D Clay Previz Skill
 
-`misen` is a lightweight pure-Rust headless 3D previz engine. It compiles declarative `Misen-Pipe` (`.misen`) scripts into zero-render framing diagnostics (`< 1ms`), 3×3 storyboard contact sheets (`~150ms`), and simultaneous `clay`/`depth`/`normal`/`pose` MP4 control videos.
+`misen` is a lightweight pure-Rust headless 3D previz CLI. It compiles declarative `Misen-Pipe` (`.misen`) scripts into fast CPU framing checks (`< 5ms`), 3×3 storyboard preview sheets (`~150ms`), animated `.glb` exports, and simultaneous `clay`/`depth`/`normal`/`pose` MP4 control videos.
+
+> **No local install?** Prefix any command below with `npx -y misen-3d` (e.g. `npx -y misen-3d assets --json`, `npx -y misen-3d render demo.misen -o out/ --passes clay,depth,normal,pose`), or install globally via `npm install -g misen-3d`.
 
 ## Standard 4-Step Director Workflow
 
@@ -36,9 +38,10 @@ description: Direct, validate, and render headless 3D clay previz videos and mul
 
 | Command | Purpose |
 | :--- | :--- |
-| `misen check <file\|-> [--strict] [--json] [--fps 30]` | Syntax check + zero-render CPU FK framing/axis diagnostics |
-| `misen render <file\|-> --sheet <png>` | Fast 3×3 storyboard keyframe sheet for visual inspection |
-| `misen render <file\|-> -o <dir\|mp4> --passes clay,depth,normal,pose [--motion-blur 3]` | Single-pass GPU MRT multi-channel video render (optional shutter motion blur) |
-| `misen render <file\|-> --glb <out.glb>` | Zero-GPU baked animated `.glb` export (mesh + skeleton + camera) for Blender/Unreal |
+| `misen check [file\|-] [--strict] [--json] [--fps 30]` | Syntax check + CPU framing/axis diagnostics (reads `stdin` when omitted) |
+| `misen render [file\|-] -o <out.mp4>` | Single-pass studio `clay` H.264 MP4 render (default 720p @ 30fps) |
+| `misen render [file\|-] -o <dir> --passes clay,depth,normal,pose [--motion-blur 3]` | Single-pass GPU multi-channel video render (optional shutter motion blur) |
+| `misen render [file\|-] --sheet <png>` | Fast 3×3 storyboard preview sheet for visual inspection (no FFmpeg needed) |
+| `misen render [file\|-] --glb <out.glb>` | CPU-only animated `.glb` export (mesh + skeleton + camera, no GPU/FFmpeg needed) |
 | `misen assets [query] [--kind mannequin\|prop\|motion] [--json]` | List or search built-in mannequins, props, and motions |
 | `misen spec [--gbnf]` | Print concise syntax sheet or formal GBNF grammar |
