@@ -13,6 +13,7 @@
 *Write 15 lines of declarative cinematography. Render synchronized `clay`, `depth`, `normal`, and `pose` videos in seconds — from an 8.4 MB single binary with zero Blender dependencies.*
 
 [![CI](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml/badge.svg)](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/misen-3d.svg?logo=npm)](https://www.npmjs.com/package/misen-3d)
 [![Rust](https://img.shields.io/badge/rust-1.82%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Binary Size](https://img.shields.io/badge/single%20binary-8.36%20MB-brightgreen.svg)](#benchmarks)
@@ -92,7 +93,7 @@ misen render examples/baduanjin_24s.misen -o output/ --passes clay,depth,normal,
 No Rust toolchain or Blender required — run directly via `npx` with inline heredoc scripts:
 
 ```bash
-npx -y misen render --strict --sheet preview.png --size 960x540 <<'EOF'
+npx -y misen-3d render --strict --sheet preview.png --size 960x540 <<'EOF'
 stage = cyclorama(grey=0.84, shadow=0.72)
       | aspect(16:9)
       | light(preset=rembrandt, yaw=30, pitch=56, soft=0.84)

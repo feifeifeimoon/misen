@@ -1,11 +1,11 @@
-# misen
+# misen-3d
 
 Zero-install npm launcher for [**Misen**](https://github.com/feifeifeimoon/misen) — an ~8.4 MB pure-Rust headless 3D clay previz & multi-pass AI video control engine (`clay`, `depth`, `normal`, `pose`) built for AI agents.
 
 ## Zero-Install Quickstart
 
 ```bash
-npx -y misen render --strict --sheet preview.png --size 960x540 <<'EOF'
+npx -y misen-3d render --strict --sheet preview.png --size 960x540 <<'EOF'
 stage = cyclorama(grey=0.84, shadow=0.72)
       | aspect(16:9)
       | light(preset=rembrandt, yaw=30, pitch=56, soft=0.84)
@@ -23,18 +23,18 @@ EOF
 ### Multi-Pass Control Video Export (`clay` + `depth` + `normal` + `pose`)
 
 ```bash
-npx -y misen render scene.misen -o output/ --passes clay,depth,normal,pose --size 1280x720 --fps 30
+npx -y misen-3d render scene.misen -o output/ --passes clay,depth,normal,pose --size 1280x720 --fps 30
 ```
 
 ### Discover Built-in Assets & GBNF Grammar
 
 ```bash
-npx -y misen assets --json
-npx -y misen spec --gbnf
+npx -y misen-3d assets --json
+npx -y misen-3d spec --gbnf
 ```
 
 ## How It Works
 
-On first invocation, `misen` downloads and SHA-256 verifies the prebuilt native binary for your OS/architecture (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `windows-x64`) from [GitHub Releases](https://github.com/feifeifeimoon/misen/releases) into your local cache directory, then executes it directly with full `stdin`/`stdout` passthrough.
+On first invocation, `misen-3d` downloads and SHA-256 verifies the prebuilt native binary for your OS/architecture (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `windows-x64`) from [GitHub Releases](https://github.com/feifeifeimoon/misen/releases) into your local cache directory, then executes it directly with full `stdin`/`stdout` passthrough. Installing globally (`npm install -g misen-3d`) provides both `misen` and `misen-3d` commands.
 
 Full documentation, examples, and the official Agent Skill (`SKILL.md`): https://github.com/feifeifeimoon/misen
