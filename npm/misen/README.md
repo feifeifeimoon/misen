@@ -1,6 +1,6 @@
 # misen-3d
 
-Zero-install npm launcher for [**Misen**](https://github.com/feifeifeimoon/misen) — an ~8.4 MB pure-Rust headless 3D clay previz & multi-pass AI video control engine (`clay`, `depth`, `normal`, `pose`) built for AI agents.
+Zero-install npm launcher for [**Misen**](https://github.com/feifeifeimoon/misen) — an 8.4 MB standalone Rust CLI that renders synchronized `clay`, `depth`, `normal`, and `pose` videos for AI video workflows and AI agents.
 
 ## Zero-Install Quickstart
 
