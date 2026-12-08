@@ -970,7 +970,10 @@ impl HeadlessRenderer {
         let mut max_span = 4.2_f32;
         for act in actors {
             let p = act.joint_pos[Bone::Pelvis as usize];
-            let d = (p.x - light_target.x).abs().max((p.z - light_target.z).abs()) + 1.8;
+            let d = (p.x - light_target.x)
+                .abs()
+                .max((p.z - light_target.z).abs())
+                + 1.8;
             max_span = max_span.max(d);
         }
         if has_arch {
@@ -1038,7 +1041,12 @@ impl HeadlessRenderer {
             view: view.to_cols_array_2d(),
             inv_view_proj: inv_view_proj.to_cols_array_2d(),
             light_view_proj: light_view_proj.to_cols_array_2d(),
-            cam_pos: [cam.eye.x, cam.eye.y, cam.eye.z, if has_arch { 1.0 } else { 0.0 }],
+            cam_pos: [
+                cam.eye.x,
+                cam.eye.y,
+                cam.eye.z,
+                if has_arch { 1.0 } else { 0.0 },
+            ],
             light_dir: [light_dir.x, light_dir.y, light_dir.z, 0.0],
             light_target: [light_target.x, light_target.y, light_target.z, 0.0],
             stage_params: [stage.grey, stage.shadow, stage.light.fill, stage.light.soft],
@@ -1054,7 +1062,12 @@ impl HeadlessRenderer {
                 studio_mode,
             ],
             grade: [0.82, vig_str, exposure, tan_half_fov],
-            cinema: [motion_blur_shutter.clamp(0.0, 1.0), cam_dist, dof_strength, 0.0],
+            cinema: [
+                motion_blur_shutter.clamp(0.0, 1.0),
+                cam_dist,
+                dof_strength,
+                0.0,
+            ],
         };
         let bone_arr: [[[f32; 4]; 4]; MAX_SCENE_BONES] =
             std::array::from_fn(|i| bones[i].to_cols_array_2d());
@@ -1067,8 +1080,11 @@ impl HeadlessRenderer {
             .write_buffer(&self.post_uniform_buf, 0, bytemuck::bytes_of(&post_u));
         self.queue
             .write_buffer(&self.bones_buf, 0, bytemuck::cast_slice(&bone_arr));
-        self.queue
-            .write_buffer(&self.prev_bones_buf, 0, bytemuck::cast_slice(&prev_bone_arr));
+        self.queue.write_buffer(
+            &self.prev_bones_buf,
+            0,
+            bytemuck::cast_slice(&prev_bone_arr),
+        );
 
         let mut encoder = self
             .device

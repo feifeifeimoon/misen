@@ -707,13 +707,17 @@ fn native_spear_two_hand_grip_holds_shaft_across_palm_with_both_hands() {
         ActorRigKind::NativeGltf(n) => n.clone(),
         _ => panic!("expected NativeGltf rig"),
     };
-    let find = |b: Bone| native.mapped_humanoid.iter().position(|x| *x == Some(b)).unwrap();
+    let find = |b: Bone| {
+        native
+            .mapped_humanoid
+            .iter()
+            .position(|x| *x == Some(b))
+            .unwrap()
+    };
     let r_ha = find(Bone::RHand);
     let l_ha = find(Bone::LHand);
-    let socket_local = misen_rig::gltf_loader::native_hand_socket_local(
-        misen_core::HandSide::Right,
-        "spear",
-    );
+    let socket_local =
+        misen_rig::gltf_loader::native_hand_socket_local(misen_core::HandSide::Right, "spear");
     let palm_local_l = Vec3::new(0.028, 0.088, 0.002);
 
     let prov = DefaultMotionProvider::new(&reg);
@@ -752,9 +756,12 @@ fn native_spear_two_hand_grip_holds_shaft_across_palm_with_both_hands() {
         let r_el = a.joint_pos[Bone::RForearm as usize];
         let ch = a.joint_pos[Bone::Chest as usize];
 
-        let r_hand_world = f.bone_palette[native.bone_base + r_ha] * native.inv_bind[r_ha].inverse();
-        let l_hand_world = f.bone_palette[native.bone_base + l_ha] * native.inv_bind[l_ha].inverse();
-        let weapon_world = r_hand_world * native.inv_bind[r_ha] * native.rest_world[r_ha] * socket_local;
+        let r_hand_world =
+            f.bone_palette[native.bone_base + r_ha] * native.inv_bind[r_ha].inverse();
+        let l_hand_world =
+            f.bone_palette[native.bone_base + l_ha] * native.inv_bind[l_ha].inverse();
+        let weapon_world =
+            r_hand_world * native.inv_bind[r_ha] * native.rest_world[r_ha] * socket_local;
         let r_palm = weapon_world.transform_point3(Vec3::ZERO);
         let shaft_dir = weapon_world.z_axis.truncate().normalize();
         let l_palm = l_hand_world.transform_point3(palm_local_l);

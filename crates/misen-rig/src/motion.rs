@@ -118,15 +118,13 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
                     12.0 * air,
                     -22.0 * air - 14.0 * (1.0 - air),
                 );
-                p.rots[Bone::RForearm as usize] =
-                    eul(-48.0 * air - 78.0 * (1.0 - air), 0.0, 0.0);
+                p.rots[Bone::RForearm as usize] = eul(-48.0 * air - 78.0 * (1.0 - air), 0.0, 0.0);
                 p.rots[Bone::LUpperArm as usize] = eul(
                     -88.0 * air - 66.0 * (1.0 - air),
                     -24.0 * air - 18.0 * (1.0 - air),
                     12.0 * air + 14.0 * (1.0 - air),
                 );
-                p.rots[Bone::LForearm as usize] =
-                    eul(-24.0 * air - 34.0 * (1.0 - air), 0.0, 0.0);
+                p.rots[Bone::LForearm as usize] = eul(-24.0 * air - 34.0 * (1.0 - air), 0.0, 0.0);
                 p.rots[Bone::WeaponR as usize] = eul(twirl * 0.25, 22.0, twirl);
             }
             "lunge_flourish" => {
@@ -163,11 +161,8 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
                 );
                 p.rots[Bone::RForearm as usize] =
                     eul(-48.0 * lunge - 82.0 * settle - 70.0 * neutral, 0.0, 0.0);
-                p.rots[Bone::LUpperArm as usize] = eul(
-                    -82.0 * lunge - 66.0 * settle - 62.0 * neutral,
-                    -22.0,
-                    12.0,
-                );
+                p.rots[Bone::LUpperArm as usize] =
+                    eul(-82.0 * lunge - 66.0 * settle - 62.0 * neutral, -22.0, 12.0);
                 p.rots[Bone::LForearm as usize] =
                     eul(-16.0 * lunge - 38.0 * settle - 34.0 * neutral, 0.0, 0.0);
                 p.rots[Bone::WeaponR as usize] =
@@ -1566,11 +1561,7 @@ fn eval_native_segment_at(
 /// Aims the right fist cleanly along the spear shaft toward a reachable front-hand grip point,
 /// then solves left-arm 2-bone IK so the left palm cradles the shaft directly in front of the
 /// right fist (authentic overhand/underhand yin-yang spear grip) with zero torso penetration.
-fn apply_native_two_hand_ik(
-    native: &NativeGltfRig,
-    world_mats: &mut [Mat4],
-    socket_local: Mat4,
-) {
+fn apply_native_two_hand_ik(native: &NativeGltfRig, world_mats: &mut [Mat4], socket_local: Mat4) {
     let find = |b: Bone| native.mapped_humanoid.iter().position(|x| *x == Some(b));
     let (Some(r_ua), Some(r_fa), Some(r_ha), Some(l_ua), Some(l_fa), Some(l_ha)) = (
         find(Bone::RUpperArm),
@@ -1594,8 +1585,8 @@ fn apply_native_two_hand_ik(
 
     // Character-local orthonormal reference vectors (invariant under 360-degree spins!)
     let (_, hip_rot, _) = world_mats[native.hip_joint].to_scale_rotation_translation();
-    let hip_fwd = (hip_rot * native.rest_world_rot[native.hip_joint].inverse() * Vec3::Z)
-        .normalize_or_zero();
+    let hip_fwd =
+        (hip_rot * native.rest_world_rot[native.hip_joint].inverse() * Vec3::Z).normalize_or_zero();
     let left_out = (l_sh - r_sh).normalize_or_zero();
 
     // Closed-fist palm centers in RHand / LHand local space
@@ -1669,7 +1660,11 @@ fn apply_native_two_hand_ik(
         let y_axis = if y_proj.length_squared() > 1e-6 {
             y_proj.normalize()
         } else {
-            let any = if z_axis.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+            let any = if z_axis.y.abs() < 0.9 {
+                Vec3::Y
+            } else {
+                Vec3::X
+            };
             z_axis.cross(any).normalize()
         };
         let x_axis = y_axis.cross(z_axis).normalize();
