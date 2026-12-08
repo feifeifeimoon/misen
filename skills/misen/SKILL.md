@@ -18,7 +18,8 @@ description: Direct, validate, and render headless 3D clay previz videos and mul
    ```
    Built-in mannequins include `male` (sculpted 53-bone CC0 athletic male clay mannequin), `female` (sculpted 53-bone CC0 slender female BJD clay mannequin; shares the 12 native combat/locomotion animations), and `capsule` (24-bone procedural). Built-in routines include `baduanjin` (24s complete Eight Brocades), martial arts, and combat clips, plus any local `.bvh` / `.glb` via `file://`.
 2. **Write a declarative `.misen` storyboard script** (see `misen spec` or `references/dsl-spec.md`):
-   - Use `stage | box(at=..., size=..., grey=...)` (alias `wall(...)`) for alley walls, cover crates, or architectural blocking.
+   - Use `stage | box(at=..., size=..., grey=...)` (alias `wall(...)`) for alley walls, cover crates, or architectural blocking, and `stage | wind(dir=(1,0,0.3), speed=2.0, gust=0.4)` to animate wind.
+   - Use `actor | wear("cloak"|"skirt"|"ribbon", grey=0.72, stiffness=1.0, length=1.0)` for penetration-free NeDO neural cloth draped on the character (great for martial arts, dance, and historical/fantasy AI video guidance; zero overhead when unused).
    - Prefer relational staging (`place(front_of=hero, dist=3.2) | face(hero) | look_at(hero)`) over manual coordinates.
    - Use `clip_in` / `clip_out`, `mirror=true`, `hand_pose=relaxed|dance|fist|sword_finger|open`, and `blend=0.25` on `act(...)` to trim, mirror, sculpt expressive fingers, and SLERP-crossfade BVH/built-in motions (grounded retargeted clips automatically enable 2-Bone Leg IK Foot Locking).
    - Prefer semantic shot framing (`frame(hero, shot=ms, side=front_right, rule=thirds_left)`) and auto-chained `cut(dur=...)`.

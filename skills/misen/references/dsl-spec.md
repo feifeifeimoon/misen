@@ -67,6 +67,7 @@ dist_duel = 3.2
 | `light(...)` | `preset=studio \| rembrandt \| rim_noir \| overhead`, `yaw=35`, `pitch=55`, `soft=0.7`, `fill=0.45` | 棚拍布光预设与细调；强烈影响 AI 视频重绘时的明暗光影继承 |
 | `prop(...)` | `asset`, `at=(0,0,0)`, `yaw=0`, `scale=1.0`, `on=other_prop` | 摆放静态白模布景/道具（支持内置块体、本地 `.glb` 或 Forma 导出件；`on=` 预留解析） |
 | `box(...)` / `wall(...)` | `at=(0,1,0)`, `size=(1,2,1)`, `yaw=0`, `grey=0.70` | 摆放白模建筑块/巷道墙/掩体/台阶（无需外部 `.glb`） |
+| `wind(...)` | `dir=(1,0,0.25)`, `speed=2.0`, `gust=0.35` | 舞台风场（驱动 NeDO 布料的阵风飘动与起伏） |
 
 ---
 
@@ -81,6 +82,7 @@ dist_duel = 3.2
 | `place(...)` | `front_of \| behind \| left_of \| right_of = target`, `dist=2.0`, `on=prop` | 相对空间调度，消灭手算绝对坐标 |
 | `face(...)` | `target`（角色名或 `(x,y,z)`） | 自动转向面向目标，消灭心算 `yaw` |
 | `look_at(...)` | `target`（角色名或 `(x,y,z)`） | 头部视线实时追踪目标（限幅 ±50° 自然颈部转动，原生 glTF 骨架生效） |
+| `wear(...)` | `kind`（`"cloak"` / `"skirt"` / `"ribbon"`）, `grey=0.72`, `stiffness=1.0`, `length=1.0` | 穿戴内置 NeDO 神经物理布料预设（自动 16 胶囊体防穿模与双面法线输出；不写则零开销） |
 | `equip(...)` | `asset`, `hand=right \| left`, `grip=one_hand \| two_hand`, `offset=(0,0,0)`, `rot=(0,0,0)` | 手部挂载武器/道具；`two_hand` 启用副手 2-Bone IK 自动贴合（53 骨与 `capsule` 均支持） |
 | `tint(...)` | `body=0.76`, `joint=0.36`, `prop=keep \| clay` | 控制白模灰度及道具是否保留原色（如木枪杆 + 红缨） |
 

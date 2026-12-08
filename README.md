@@ -10,22 +10,22 @@
 
 **A lightweight 3D staging and previz CLI in pure Rust.**
 
-*Write 15 lines of scene script. Render synchronized `clay`, `depth`, `normal`, and `pose` videos in seconds — from an 8.4 MB standalone binary, with no Blender required.*
+*Write 15 lines of scene script. Render synchronized `clay`, `depth`, `normal`, and `pose` videos with real-time neural cloth simulation — from an 8.7 MB standalone binary, with no Blender required.*
 
 [![CI](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml/badge.svg)](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/misen-3d.svg?logo=npm)](https://www.npmjs.com/package/misen-3d)
 [![Rust](https://img.shields.io/badge/rust-1.82%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![Binary Size](https://img.shields.io/badge/single%20binary-8.36%20MB-brightgreen.svg)](#benchmarks)
+[![Binary Size](https://img.shields.io/badge/single%20binary-8.70%20MB-brightgreen.svg)](#benchmarks)
 [![Rendering](https://img.shields.io/badge/backend-wgpu%20(Vulkan%2FMetal%2FDX12)-purple.svg)](https://wgpu.rs)
 
 **English** · [简体中文](README_CN.md)
 
 <br />
 
-<img src="docs/assets/misen_4pass_demo.gif" alt="Misen 4-pass synchronized render: clay, depth, normal, pose" width="840" />
+<img src="docs/assets/misen_4pass_demo.gif" alt="Misen 4-pass synchronized render with NeDO neural cloth: clay, depth, normal, pose" width="840" />
 
-<sub><b>Four aligned passes rendered together</b> from <code>examples/baduanjin_24s.misen</code> — Top-left: studio <code>clay</code> · Top-right: ControlNet <code>depth</code> · Bottom-left: world <code>normal</code> · Bottom-right: OpenPose <code>pose</code></sub>
+<sub><b>Four aligned passes with built-in NeDO neural cloth &amp; wind</b> from <code>examples/cloak_martial.misen</code> — Top-left: studio <code>clay</code> · Top-right: ControlNet <code>depth</code> · Bottom-left: double-sided <code>normal</code> · Bottom-right: OpenPose <code>pose</code></sub>
 
 </div>
 
@@ -38,14 +38,16 @@ Named after *mise-en-scène* (staging and camera blocking in film), **Misen** is
 Instead of writing fragile 500-line `bpy` scripts and managing 1 GB containers, both humans and LLMs write concise **`.misen`** scripts to stage backdrops, character motion, and multi-shot camera moves:
 
 ```misen
-# 1. Studio backdrop and lighting
+# 1. Studio backdrop, lighting, and optional wind field
 stage = cyclorama(grey=0.84, shadow=0.72)
       | aspect(16:9)
       | light(preset=rembrandt, yaw=30, pitch=56, soft=0.84)
+      | wind(dir=(1.0, 0.0, 0.25), speed=2.0, gust=0.45)
 
-# 2. Built-in female clay mannequin (53 bones, CC0) + hand pose
+# 2. Built-in clay mannequin (53 bones, CC0) + NeDO cloth garment + hand pose
 hero  = mannequin("female", at=(0, 0, 0))
       | tint(body=0.93, joint=0.78)
+      | wear("skirt", grey=0.78)
       | act("baduanjin", dur=14.2, root=in_place, hand_pose=dance)
 
 # 3. Multi-shot camera moves and cuts
@@ -59,7 +61,8 @@ From a single script, Misen can render synchronized **`clay` / `depth` / `normal
 
 ## Why Misen?
 
-- **8.4 MB standalone binary, ready out of the box** — bundles two CC0 53-bone clay mannequins (`male` and `female`), 12 combat and locomotion clips, and a full 24s Eight Brocades routine. No Blender, Python, or external asset packs needed.
+- **8.7 MB standalone binary, ready out of the box** — bundles two CC0 53-bone clay mannequins (`male` and `female`), 12 combat and locomotion clips, a full 24s Eight Brocades routine, and a 222 KB [NeDO](https://zhoujingyu.com/nedo/) neural cloth solver. No Blender, Python, or external ML runtime needed.
+- **Built-in NeDO neural cloth & wind (`wear` / `wind`)** — drape penetration-free `cloak`, `skirt`, or `ribbon` garments directly in pure Rust using a 114K-parameter learned optimizer with double-sided normal rendering for crisp AI video guidance (zero overhead when unused).
 - **Clean studio rendering, four outputs in one pass** — 4× MSAA, soft studio shadows, SSAO, and a seamless cyclorama backdrop, rendering `clay`, `depth`, `normal`, and `pose` simultaneously in one GPU pass.
 - **Built for AI agents** — includes an official [`SKILL.md`](skills/misen/SKILL.md), a formal [GBNF grammar](grammar/misen_pipe.gbnf) (`misen spec --gbnf`) for constrained generation, `< 5ms` JSON framing checks (`misen check --json`), and `~140ms` 3×3 preview grids.
 - **Natural motion without cleanup** — 5 hand-pose presets (`relaxed`, `dance`, `fist`, `sword_finger`, `open`), leg IK foot locking to prevent floor sliding, smooth crossfades between clips, and two-handed weapon grip IK.
@@ -179,10 +182,11 @@ Misen includes an Agent Skill in [`skills/misen/SKILL.md`](skills/misen/SKILL.md
 
 ## Examples
 
-All 5 examples in [`examples/`](examples/) run out of the box (e.g. `misen render examples/baduanjin_24s.misen -o out/ --passes clay,depth,normal,pose`):
+All 6 examples in [`examples/`](examples/) run out of the box (e.g. `misen render examples/cloak_martial.misen -o out/ --passes clay,depth,normal,pose`):
 
 | Script | Highlights |
 | :--- | :--- |
+| [`examples/cloak_martial.misen`](examples/cloak_martial.misen) | 6s CMU 120fps martial arts mocap + NeDO neural `cloak` & wind (`male`, 4-pass double-sided cloth) |
 | [`examples/baduanjin_24s.misen`](examples/baduanjin_24s.misen) | 24s Eight Brocades studio routine (`female`, `hand_pose=dance`, 6-shot edit) |
 | [`examples/continuous_martial_long.misen`](examples/continuous_martial_long.misen) | 10.5s CMU 120fps optical mocap martial arts (`male`, leg IK foot locking, speed-ramp kick) |
 | [`examples/alley_duel.misen`](examples/alley_duel.misen) | Narrow alley sword duel (`male` vs `female`, `box` walls, `look_at`, `mirror=true`) |
@@ -210,6 +214,7 @@ All 5 examples in [`examples/`](examples/) run out of the box (e.g. `misen rende
 - **Mannequins** (bundled CC0-1.0): `male` (53-bone male), `female` (53-bone slender female), `capsule` (24-bone procedural), or any local rigged `.glb` via `file://`.
 - **Motions**: 12 built-in 53-bone clips (`Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, `Jump_Start`, `Jump_Loop`, `Jump_Land`, `Roll_RM`, `Sword_Idle`, `Sword_Attack`, `Sword_Attack_RM`, `Crouch_Idle_Loop`), a 24s `baduanjin` routine, martial basics, and any local `.bvh` via `file://`.
 - **Hand Poses**: `act(..., hand_pose=relaxed | dance | fist | sword_finger | open)`.
+- **Cloth & Wind (NeDO)**: `wear("cloak" | "skirt" | "ribbon", grey=0.72, stiffness=1.0, length=1.0)` on actors, `wind(dir=(1,0,0.3), speed=2.0, gust=0.4)` on `stage`.
 - **Camera & Editing**: `frame` (standard shot sizes `ews`/`ws`/`mls`/`ms`/`mcu`/`cu`/`ecu` + rule of thirds), `static`, `track`/`follow`, `orbit`, `push`/`dolly`, `truck`, `crane`/`jib`, `pan`, `tilt`, `ots`, `dolly_zoom`, `whip`, `handheld`, `speed(a..b..c)`, `cut`, `fade_in`, `fade_out`.
 - **Staging & Simple Sets**: `place(front_of=hero, dist=3.0)`, `face(hero)`, `look_at(hero)`, `equip("sword", hand=right, grip=one_hand|two_hand)`, `box(...)` / `wall(...)`.
 
@@ -221,7 +226,7 @@ Measured on an **Intel UHD Graphics 630** integrated GPU (Vulkan, Windows 11, Re
 
 | Metric | Misen (`wgpu`, 4× MSAA + SSAO) | Headless Blender (reference) |
 | :--- | :--- | :--- |
-| **Standalone binary size** | **8.36 MB** (includes both mannequins + 12 clips) | ~953 MB (~114× smaller) |
+| **Standalone binary size** | **8.70 MB** (includes mannequins, 12 clips + NeDO weights) | ~953 MB (~110× smaller) |
 | **Cold startup** | **125–150 ms** | ~1,300+ ms (~10× faster) |
 | **Framing & motion check (CPU-only)** | **1.77 ms** (315f) / **4.15 ms** (720f) | Manual `bpy` scripting |
 | **3×3 preview grid PNG (960×540)** | **138–152 ms** | Several seconds |
@@ -255,10 +260,11 @@ misen/
 │   ├── misen-core/     # Scene data structures, camera math & error types
 │   ├── misen-lang/     # .misen lexer, parser, validator & GBNF grammar
 │   ├── misen-rig/      # Skeleton FK, BVH/glTF retargeting, IK & foot locking
+│   ├── misen-cloth/    # Pure-Rust NeDO 114K neural cloth solver & garment presets
 │   ├── misen-render/   # Headless wgpu multi-pass renderer, FFmpeg pipe & GLB export
 │   └── misen/          # CLI entrypoint (check / render / assets / spec)
 ├── npm/misen/          # Zero-dependency npm launcher (misen-3d)
-├── examples/           # 5 runnable .misen scripts & sample CMU mocap BVH
+├── examples/           # 6 runnable .misen scripts & sample CMU mocap BVH
 ├── grammar/            # Formal GBNF grammar (misen_pipe.gbnf)
 ├── skills/misen/       # Agent Skill (SKILL.md + full DSL reference)
 └── docs/               # Design notes & implementation docs
@@ -270,3 +276,4 @@ misen/
 
 - **Code**: Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 - **Bundled 3D Assets**: [CC0-1.0](examples/assets/LICENSE-CC0-Quaternius.txt) (derived from Quaternius Universal Animation Library).
+- **Bundled NeDO Cloth Weights**: [Apache-2.0](crates/misen-cloth/assets/NOTICE-NeDO.txt) (derived from [Neural Deformable Optimizer](https://zhoujingyu.com/nedo/) by Dalian University of Technology & NVIDIA).

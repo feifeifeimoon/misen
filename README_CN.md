@@ -10,22 +10,22 @@
 
 **纯 Rust 编写的轻量级 3D 分镜与动作预演工具。**
 
-*写十几行脚本，几秒钟生成白模（`clay`）、深度（`depth`）、法线（`normal`）和骨架（`pose`）四路视频 —— 单文件仅 8.4 MB，无需安装 Blender。*
+*写十几行脚本，几秒钟生成带物理布料模拟的白模（`clay`）、深度（`depth`）、法线（`normal`）和骨架（`pose`）四路视频 —— 单文件仅 8.7 MB，无需安装 Blender。*
 
 [![CI](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml/badge.svg)](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/misen-3d.svg?logo=npm)](https://www.npmjs.com/package/misen-3d)
 [![Rust](https://img.shields.io/badge/rust-1.82%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#开源协议)
-[![Binary Size](https://img.shields.io/badge/single%20binary-8.36%20MB-brightgreen.svg)](#性能测试)
+[![Binary Size](https://img.shields.io/badge/single%20binary-8.70%20MB-brightgreen.svg)](#性能测试)
 [![Rendering](https://img.shields.io/badge/backend-wgpu%20(Vulkan%2FMetal%2FDX12)-purple.svg)](https://wgpu.rs)
 
 [English](README.md) · **简体中文**
 
 <br />
 
-<img src="docs/assets/misen_4pass_demo.gif" alt="Misen 四路同步输出：白模、深度、法线、骨架" width="840" />
+<img src="docs/assets/misen_4pass_demo.gif" alt="Misen 内置 NeDO 神经布料四路同步输出：白模、深度、法线、骨架" width="840" />
 
-<sub><b>一次渲染同步输出的四路画面</b>（来自 <code>examples/baduanjin_24s.misen</code>）— 左上：影棚白模 <code>clay</code> · 右上：深度图 <code>depth</code> · 左下：法线图 <code>normal</code> · 右下：骨架姿态 <code>pose</code></sub>
+<sub><b>内置 NeDO 神经布料与风场的四路同步输出</b>（来自 <code>examples/cloak_martial.misen</code>）— 左上：影棚白模 <code>clay</code> · 右上：深度图 <code>depth</code> · 左下：双面法线图 <code>normal</code> · 右下：骨架姿态 <code>pose</code></sub>
 
 </div>
 
@@ -40,14 +40,16 @@ Misen 的名字来自电影术语 *mise-en-scène*（场面调度）。
 **Misen** 用一个 8.4 MB 的纯 Rust 命令行工具替代这套重型流程。无论是人还是大模型，只需写十几行 **`.misen`** 脚本，就能排好背景、角色动作与多机位镜头：
 
 ```misen
-# 1. 设置影棚背景墙与布光
+# 1. 设置影棚背景墙、布光与可选风场
 stage = cyclorama(grey=0.84, shadow=0.72)
       | aspect(16:9)
       | light(preset=rembrandt, yaw=30, pitch=56, soft=0.84)
+      | wind(dir=(1.0, 0.0, 0.25), speed=2.0, gust=0.45)
 
-# 2. 放置内置女性白模人偶（53 根骨骼，可免费商用）并指定手型
+# 2. 放置内置女性白模人偶（53 根骨骼，可免费商用）、穿戴 NeDO 布料并指定手型
 hero  = mannequin("female", at=(0, 0, 0))
       | tint(body=0.93, joint=0.78)
+      | wear("skirt", grey=0.78)
       | act("baduanjin", dur=14.2, root=in_place, hand_pose=dance)
 
 # 3. 编排多机位运镜与剪辑
@@ -61,7 +63,8 @@ shot2 = cam(lens=76) | orbit(hero.chest,   r=4.1, yaw=6..24, h=1.34) | cut(dur=2
 
 ## 为什么用 Misen？
 
-- **8.4 MB 单文件，开箱即用** —— 内置男女两套 53 骨骼白模人偶（`male` / `female`，CC0 协议）、12 段常用战斗与移动动作以及完整的 24 秒八段锦。无需安装 Blender、Python 或下载额外素材包。
+- **8.7 MB 单文件，开箱即用** —— 内置男女两套 53 骨骼白模人偶（`male` / `female`，CC0 协议）、12 段常用战斗与移动动作、完整的 24 秒八段锦，以及 222 KB 的 [NeDO](https://zhoujingyu.com/nedo/) 神经布料求解器。无需安装 Blender、Python 或任何深度学习框架。
+- **内置 NeDO 神经布料与风场（`wear` / `wind`）** —— 纯 Rust 驱动 11.4 万参数学习型物理优化器，一行语法即可穿戴零穿模的披风（`cloak`）、长裙（`skirt`）或飘带（`ribbon`），自动输出双面法线与软阴影，大幅提升古风/武侠/舞蹈 AI 视频重绘的一致性（未穿戴时零开销）。
 - **画面干净，一次出四路参考** —— 内置影棚无缝背景墙、柔光阴影、环境光遮蔽（SSAO）与 4× 抗锯齿，一次渲染即可同步输出 `clay`、`depth`、`normal`、`pose`，可直接用于 ControlNet 和视频重绘。
 - **对 AI Agent 友好** —— 自带 [`SKILL.md`](skills/misen/SKILL.md) 使用指南和 [GBNF 语法文件](grammar/misen_pipe.gbnf)（`misen spec --gbnf`），配合毫秒级 JSON 构图检查（`misen check --json`）与九宫格预览图，Agent 可以自己写脚本、查问题、看图改镜头。
 - **动作自然，不滑步、不僵硬** —— 内置 5 种手型（放松、兰花指、握拳、剑指、张开），支持脚底防滑步锁定（腿部 IK）、动作间平滑过渡以及双手持握武器。
@@ -181,10 +184,11 @@ Misen 内置了 Agent Skill（[`skills/misen/SKILL.md`](skills/misen/SKILL.md)�
 
 ## 内置示例
 
-[`examples/`](examples/) 目录下全部 5 个示例均可直接运行（例如 `misen render examples/baduanjin_24s.misen -o out/ --passes clay,depth,normal,pose`）：
+[`examples/`](examples/) 目录下全部 6 个示例均可直接运行（例如 `misen render examples/cloak_martial.misen -o out/ --passes clay,depth,normal,pose`）：
 
 | 脚本 | 说明 |
 | :--- | :--- |
+| [`examples/cloak_martial.misen`](examples/cloak_martial.misen) | 6 秒 CMU 120fps 武术动捕 + NeDO 物理披风与风场（`male` 人偶、`wear("cloak")` 四路输出） |
 | [`examples/baduanjin_24s.misen`](examples/baduanjin_24s.misen) | 24 秒影棚八段锦（`female` 人偶、`hand_pose=dance` 兰花指、6 镜头剪辑） |
 | [`examples/continuous_martial_long.misen`](examples/continuous_martial_long.misen) | 10.5 秒 CMU 120fps 真人动捕武术（`male` 人偶、脚底防滑步锁定、变速飞踢） |
 | [`examples/alley_duel.misen`](examples/alley_duel.misen) | 窄巷双人持剑对峙（`male` vs `female`、`box` 巷道、`look_at` 视线、`mirror=true`） |
@@ -212,6 +216,7 @@ Misen 内置了 Agent Skill（[`skills/misen/SKILL.md`](skills/misen/SKILL.md)�
 - **人偶**（内置 CC0-1.0）：`male`（53 骨男性白模）、`female`（53 骨纤细女性白模）、`capsule`（24 骨胶囊人偶），也支持通过 `file://` 加载本地带骨骼 `.glb`。
 - **动作**：内置 12 段常用动作（`Idle_Loop`、`Walk_Loop`、`Jog_Fwd_Loop`、`Sprint_Loop`、`Jump_Start`、`Jump_Loop`、`Jump_Land`、`Roll_RM`、`Sword_Idle`、`Sword_Attack`、`Sword_Attack_RM`、`Crouch_Idle_Loop`）、24 秒 `baduanjin` 与武术基础动作，也支持通过 `file://` 导入本地 `.bvh`。
 - **手型预设**：`act(..., hand_pose=relaxed | dance | fist | sword_finger | open)`。
+- **布料与风场（NeDO）**：角色支持 `wear("cloak" | "skirt" | "ribbon", grey=0.72, stiffness=1.0, length=1.0)`，舞台支持 `wind(dir=(1,0,0.3), speed=2.0, gust=0.4)`。
 - **镜头与剪辑**：`frame`（常用景别 `ews`/`ws`/`mls`/`ms`/`mcu`/`cu`/`ecu` + 三分法构图）、`static`、`track`/`follow`、`orbit`、`push`/`dolly`、`truck`、`crane`/`jib`、`pan`、`tilt`、`ots`、`dolly_zoom`、`whip`、`handheld`、`speed(a..b..c)`、`cut`、`fade_in`、`fade_out`。
 - **站位、朝向与简易搭景**：`place(front_of=hero, dist=3.0)`、`face(hero)`、`look_at(hero)`、`equip("sword", hand=right, grip=one_hand|two_hand)`、`box(...)` / `wall(...)`。
 
@@ -223,7 +228,7 @@ Misen 内置了 Agent Skill（[`skills/misen/SKILL.md`](skills/misen/SKILL.md)�
 
 | 测试项 | Misen（`wgpu`，4× 抗锯齿 + SSAO） | 无头 Blender（参考） |
 | :--- | :--- | :--- |
-| **单文件体积** | **8.36 MB**（已含双人偶与 12 段动作） | ~953 MB（缩小约 114 倍） |
+| **单文件体积** | **8.70 MB**（含双人偶、12 段动作与 NeDO 权重） | ~953 MB（缩小约 110 倍） |
 | **首次启动耗时** | **125–150 ms** | ~1,300+ ms（提速约 10 倍） |
 | **构图与动作检查（纯 CPU）** | **1.77 ms**（315 帧）/ **4.15 ms**（720 帧） | 需手写 `bpy` 脚本 |
 | **3×3 九宫格预览图（960×540）** | **138–152 ms** | 数秒 |
@@ -257,10 +262,11 @@ misen/
 │   ├── misen-core/     # 场景数据结构、相机计算与错误定义
 │   ├── misen-lang/     # .misen 词法/语法解析、校验与 GBNF 语法
 │   ├── misen-rig/      # 骨骼驱动、BVH/glTF 动作重定向、IK 与脚底防滑步
+│   ├── misen-cloth/    # 纯 Rust NeDO 114K 神经布料求解器与程序化服饰预设
 │   ├── misen-render/   # 无头 wgpu 多通道渲染器、FFmpeg 视频导出与 GLB 导出
 │   └── misen/          # 命令行入口（check / render / assets / spec）
 ├── npm/misen/          # 零依赖 npm 启动包（misen-3d）
-├── examples/           # 5 个可直接运行的 .misen 示例与 CMU 动捕 BVH
+├── examples/           # 6 个可直接运行的 .misen 示例与 CMU 动捕 BVH
 ├── grammar/            # GBNF 语法文件（misen_pipe.gbnf）
 ├── skills/misen/       # 官方 Agent Skill（SKILL.md 与完整语法文档）
 └── docs/               # 设计与实现文档
@@ -272,3 +278,4 @@ misen/
 
 - **代码**：采用 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 双协议开源，可任选其一。
 - **内置 3D 资产**：[CC0-1.0](examples/assets/LICENSE-CC0-Quaternius.txt)（衍生自 Quaternius Universal Animation Library）。
+- **内置 NeDO 布料权重**：[Apache-2.0](crates/misen-cloth/assets/NOTICE-NeDO.txt)（衍生自大连理工大学与 NVIDIA 联合发布的 [Neural Deformable Optimizer](https://zhoujingyu.com/nedo/)）。

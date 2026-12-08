@@ -1,0 +1,20 @@
+# Misen × NeDO Neural Cloth Showcase — 6s Real 120fps Martial Arts Mocap + Heroic Cloak + Wind
+# Built-in 114K-parameter NeDO neural cloth solver (zero ML runtime) | Double-sided 4-pass MRT output
+
+stage = cyclorama(grey=0.84, shadow=0.74)
+      | aspect(16:9)
+      | light(preset=rembrandt, yaw=32, pitch=54, soft=0.82, fill=0.36)
+      | wind(dir=(0.8, 0.0, -0.6), speed=2.8, gust=0.55)
+
+hero  = mannequin("male", at=(0.0, 0.0, 0.0))
+      | tint(body=0.93, joint=0.78)
+      | wear("cloak", grey=0.66, stiffness=1.0, length=1.0)
+      | act("file://assets/135_04.bvh", dur=6.0, clip_in=2.0, speed=1.0, root=keep_xz)
+
+# 2-shot studio cinema orbit capturing peak kicks and cloak inertia
+shot1 = cam(lens=56)
+      | orbit(hero.pelvis, r=5.1, yaw=-25..35, h=1.05)
+      | cut(dur=3.0)
+shot2 = cam(lens=58)
+      | orbit(hero.pelvis, r=4.8, yaw=35..-15, h=1.10)
+      | cut(dur=3.0)
