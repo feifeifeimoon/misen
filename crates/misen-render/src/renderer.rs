@@ -11,6 +11,7 @@ const MSAA_SAMPLES: u32 = 4;
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Uniforms {
     view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
     view: [[f32; 4]; 4],
     inv_view_proj: [[f32; 4]; 4],
     light_view_proj: [[f32; 4]; 4],
@@ -20,7 +21,7 @@ struct Uniforms {
     stage_params: [f32; 4],
     mood_params: [f32; 4],
     extra_params: [f32; 4],
-    contacts: [[f32; 4]; 6],
+    contacts: [[f32; 4]; 18],
 }
 
 #[repr(C)]
@@ -28,6 +29,7 @@ struct Uniforms {
 struct PostUniforms {
     params: [f32; 4],
     grade: [f32; 4],
+    cinema: [f32; 4],
 }
 
 pub struct RenderedTargets {
@@ -60,6 +62,7 @@ pub struct HeadlessRenderer {
     uniform_buf: wgpu::Buffer,
     post_uniform_buf: wgpu::Buffer,
     bones_buf: wgpu::Buffer,
+    prev_bones_buf: wgpu::Buffer,
     shadow_bind_group: wgpu::BindGroup,
     main_bind_group: wgpu::BindGroup,
     post_bind_group: wgpu::BindGroup,
@@ -82,6 +85,9 @@ pub struct HeadlessRenderer {
     normal_msaa_view: wgpu::TextureView,
     normal_tex: wgpu::Texture,
     normal_view: wgpu::TextureView,
+    vel_msaa_view: wgpu::TextureView,
+    _vel_tex: wgpu::Texture,
+    vel_view: wgpu::TextureView,
 
     clay_out_tex: wgpu::Texture,
     clay_out_view: wgpu::TextureView,
@@ -177,6 +183,11 @@ impl HeadlessRenderer {
         let init_bones = vec![Mat4::IDENTITY.to_cols_array_2d(); MAX_SCENE_BONES];
         let bones_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bone-palette"),
+            contents: bytemuck::cast_slice(&init_bones),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        });
+        let prev_bones_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("prev-bone-palette"),
             contents: bytemuck::cast_slice(&init_bones),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
@@ -289,6 +300,18 @@ impl HeadlessRenderer {
             wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
+        );
+        let (_, vel_msaa_view) = make_tex(
+            "mrt-vel-msaa",
+            wgpu::TextureFormat::Rg16Float,
+            MSAA_SAMPLES,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
+        let (_vel_tex, vel_view) = make_tex(
+            "mrt-vel",
+            wgpu::TextureFormat::Rg16Float,
+            1,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let (clay_out_tex, clay_out_view) = make_tex(
             "post-clay-out",
@@ -403,6 +426,16 @@ impl HeadlessRenderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let main_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -424,6 +457,10 @@ impl HeadlessRenderer {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: prev_bones_buf.as_entire_binding(),
                 },
             ],
         });
@@ -467,6 +504,16 @@ impl HeadlessRenderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let post_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -488,6 +535,10 @@ impl HeadlessRenderer {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::Sampler(&lin_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&vel_view),
                 },
             ],
         });
@@ -630,6 +681,11 @@ impl HeadlessRenderer {
             }),
             Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba8Unorm,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+            Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rg16Float,
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             }),
@@ -790,6 +846,7 @@ impl HeadlessRenderer {
             uniform_buf,
             post_uniform_buf,
             bones_buf,
+            prev_bones_buf,
             shadow_bind_group,
             main_bind_group,
             post_bind_group,
@@ -809,6 +866,9 @@ impl HeadlessRenderer {
             normal_msaa_view,
             normal_tex,
             normal_view,
+            vel_msaa_view,
+            _vel_tex,
+            vel_view,
             clay_out_tex,
             clay_out_view,
             slots,
@@ -851,7 +911,7 @@ impl HeadlessRenderer {
         }
     }
 
-    /// Submit GPU shadow + 4x MSAA MRT + SSAO/Filmic post-process + copy into ping-pong slot.
+    /// Submit GPU shadow + 4x MSAA MRT + SSAO/DoF/Velocity-Motion-Blur post-process (no motion blur).
     #[allow(clippy::too_many_arguments)]
     pub fn submit_frame(
         &self,
@@ -864,17 +924,69 @@ impl HeadlessRenderer {
         need_depth: bool,
         need_normal: bool,
     ) {
+        self.submit_frame_with_motion(
+            slot_idx,
+            cam,
+            cam,
+            bones,
+            bones,
+            actors,
+            stage,
+            fade_factor,
+            0.0,
+            need_depth,
+            need_normal,
+        );
+    }
+
+    /// Submit GPU shadow + 4x MSAA MRT (with per-pixel velocity buffer) + Linear-HDR Motion Blur / DoF / SSAO.
+    #[allow(clippy::too_many_arguments)]
+    pub fn submit_frame_with_motion(
+        &self,
+        slot_idx: usize,
+        cam: &CameraState,
+        prev_cam: &CameraState,
+        bones: &[Mat4; MAX_SCENE_BONES],
+        prev_bones: &[Mat4; MAX_SCENE_BONES],
+        actors: &[EvaluatedActor],
+        stage: &StageSpec,
+        fade_factor: f32,
+        motion_blur_shutter: f32,
+        need_depth: bool,
+        need_normal: bool,
+    ) {
         let aspect = self.width as f32 / self.height as f32;
         let view = cam.view_matrix();
         let proj = cam.proj_matrix(aspect);
         let view_proj = proj * view;
         let inv_view_proj = view_proj.inverse();
+        let prev_view_proj = prev_cam.proj_matrix(aspect) * prev_cam.view_matrix();
 
+        let has_arch = !stage.boxes.is_empty() || !stage.props.is_empty();
         let light_dir = light_dir_from_spec(&stage.light);
         let light_target = Vec3::new(cam.target.x, 0.9, cam.target.z);
-        let light_pos = light_target + light_dir * 8.5;
+
+        // Dynamic shadow frustum: expands cleanly when multiple actors or architectural corridors span > 4m
+        let mut max_span = 4.2_f32;
+        for act in actors {
+            let p = act.joint_pos[Bone::Pelvis as usize];
+            let d = (p.x - light_target.x).abs().max((p.z - light_target.z).abs()) + 1.8;
+            max_span = max_span.max(d);
+        }
+        if has_arch {
+            max_span = max_span.max(6.8);
+        }
+        let shadow_half = max_span.clamp(4.2, 9.5);
+        let light_pos = light_target + light_dir * (shadow_half * 1.9 + 2.0);
         let light_view = Mat4::look_at_rh(light_pos, light_target, Vec3::Y);
-        let light_proj = Mat4::orthographic_rh(-4.2, 4.2, -4.2, 4.2, 0.5, 22.0);
+        let light_proj = Mat4::orthographic_rh(
+            -shadow_half,
+            shadow_half,
+            -shadow_half,
+            shadow_half,
+            0.5,
+            shadow_half * 4.5 + 8.0,
+        );
         let light_view_proj = light_proj * light_view;
 
         let (rim_str, key_str, preset_mode, vig_str, exposure) = mood_strengths(stage.light.preset);
@@ -884,16 +996,16 @@ impl HeadlessRenderer {
             preset_mode
         };
 
-        // Pack up to 6 ground-contact shadow spheres (LFoot, RFoot, Pelvis for up to 2 actors)
-        let mut contacts = [[0.0_f32; 4]; 6];
+        // Pack up to 18 ground-contact shadow spheres (LFoot, RFoot, Pelvis for up to 6 actors!)
+        let mut contacts = [[0.0_f32; 4]; 18];
         let mut num_contacts = 0usize;
-        for act in actors.iter().take(2) {
+        for act in actors.iter().take(6) {
             for (bone, radius) in [
                 (Bone::LFoot, 0.14_f32),
                 (Bone::RFoot, 0.14_f32),
                 (Bone::Pelvis, 0.34_f32),
             ] {
-                if num_contacts < 6 {
+                if num_contacts < 18 {
                     let p = act.joint_pos[bone as usize];
                     let ground_y = if matches!(bone, Bone::LFoot | Bone::RFoot) {
                         (p.y - 0.10).max(0.0)
@@ -911,12 +1023,22 @@ impl HeadlessRenderer {
         let depth_near = (cam_dist - 2.4).max(0.35);
         let depth_span = (cam_dist * 1.9).clamp(4.5, 14.0);
 
+        // Gentle telephoto optical DoF when architectural depth is present & lens >= 52mm
+        let tan_half_fov = (cam.fov_y_rad * 0.5).tan().max(0.05);
+        let equiv_lens_mm = 12.0 / tan_half_fov;
+        let dof_strength = if has_arch && equiv_lens_mm >= 50.0 {
+            ((equiv_lens_mm - 50.0) / 55.0).clamp(0.0, 1.0) * 0.85
+        } else {
+            0.0
+        };
+
         let u = Uniforms {
             view_proj: view_proj.to_cols_array_2d(),
+            prev_view_proj: prev_view_proj.to_cols_array_2d(),
             view: view.to_cols_array_2d(),
             inv_view_proj: inv_view_proj.to_cols_array_2d(),
             light_view_proj: light_view_proj.to_cols_array_2d(),
-            cam_pos: [cam.eye.x, cam.eye.y, cam.eye.z, 1.0],
+            cam_pos: [cam.eye.x, cam.eye.y, cam.eye.z, if has_arch { 1.0 } else { 0.0 }],
             light_dir: [light_dir.x, light_dir.y, light_dir.z, 0.0],
             light_target: [light_target.x, light_target.y, light_target.z, 0.0],
             stage_params: [stage.grey, stage.shadow, stage.light.fill, stage.light.soft],
@@ -931,10 +1053,13 @@ impl HeadlessRenderer {
                 fade_factor,
                 studio_mode,
             ],
-            grade: [0.82, vig_str, exposure, (cam.fov_y_rad * 0.5).tan()],
+            grade: [0.82, vig_str, exposure, tan_half_fov],
+            cinema: [motion_blur_shutter.clamp(0.0, 1.0), cam_dist, dof_strength, 0.0],
         };
         let bone_arr: [[[f32; 4]; 4]; MAX_SCENE_BONES] =
             std::array::from_fn(|i| bones[i].to_cols_array_2d());
+        let prev_bone_arr: [[[f32; 4]; 4]; MAX_SCENE_BONES] =
+            std::array::from_fn(|i| prev_bones[i].to_cols_array_2d());
 
         self.queue
             .write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&u));
@@ -942,6 +1067,8 @@ impl HeadlessRenderer {
             .write_buffer(&self.post_uniform_buf, 0, bytemuck::bytes_of(&post_u));
         self.queue
             .write_buffer(&self.bones_buf, 0, bytemuck::cast_slice(&bone_arr));
+        self.queue
+            .write_buffer(&self.prev_bones_buf, 0, bytemuck::cast_slice(&prev_bone_arr));
 
         let mut encoder = self
             .device
@@ -1011,6 +1138,14 @@ impl HeadlessRenderer {
                                 b: 1.0,
                                 a: 1.0,
                             }),
+                            store: wgpu::StoreOp::Discard,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &self.vel_msaa_view,
+                        resolve_target: Some(&self.vel_view),
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                             store: wgpu::StoreOp::Discard,
                         },
                     }),

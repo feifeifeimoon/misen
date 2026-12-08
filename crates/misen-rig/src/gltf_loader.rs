@@ -4,7 +4,7 @@ use crate::skeleton::{
 use bytemuck::{Pod, Zeroable};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use misen_core::{
-    ActorSpec, AssetKind, AssetRegistry, HandPose, MisenError, PropSpec, PropTintMode,
+    ActorSpec, AssetKind, AssetRegistry, HandPose, HandSide, MisenError, PropSpec, PropTintMode,
     ResolvedAsset, StageKind, StageSpec,
 };
 use std::collections::HashMap;
@@ -122,7 +122,11 @@ pub struct NativeGltfRig {
     /// Precomputed finger joint rotations for all 5 HandPose presets (Relaxed, Dance, Fist, SwordFinger, Open)
     pub finger_pose_rots: Vec<[Quat; 5]>,
     pub is_finger: Vec<bool>,
+    /// Which hand (`Right` or `Left`) each finger joint belongs to, for automatic grip-fist curling
+    pub finger_side: Vec<Option<HandSide>>,
     pub mapped_humanoid: Vec<Option<Bone>>,
+    /// Symmetric left/right joint index mapping for `mirror=true` on native glTF clips
+    pub mirror_map: Vec<usize>,
     pub hip_joint: usize,
     pub hip_height: f32,
     /// Effective uniform scale applied at actor root (keeps bind vertices aligned with inv_bind!)
@@ -148,6 +152,30 @@ impl NativeGltfRig {
     }
 }
 
+/// Local transform from Rigify hand joint (`DEF-hand.R` / `DEF-hand.L`) to the closed-fist weapon grip socket.
+///
+/// In Rigify hand local space:
+/// - `+Y`: wrist -> knuckles/fingertips (`~0.12m`)
+/// - `+Z`: pinky -> thumb (cylinder axis passing straight through a closed fist)
+/// - `-X` (Right) / `+X` (Left): inner palm normal
+pub fn native_hand_socket_local(hand: HandSide, asset_id: &str) -> Mat4 {
+    let palm_x = match hand {
+        HandSide::Right => -0.028,
+        HandSide::Left => 0.028,
+    };
+    let palm_pos = Vec3::new(palm_x, 0.088, 0.002);
+    // Align weapon +X (cutting edges / crossguard) with hand +Y (forearm/knuckle plane),
+    // and weapon +Z (shaft / blade length) along hand +Z (pinky -> thumb across closed fist).
+    // Swords angle ~16 deg forward toward the knuckles for a natural Jian/fencing grip;
+    // spears/polearms sit straight across the fist so two-hand IK tracks shaft +Z cleanly.
+    let rot = if asset_id.eq_ignore_ascii_case("sword") {
+        Quat::from_rotation_x(-16.0_f32.to_radians()) * Quat::from_rotation_z(PI * 0.5)
+    } else {
+        Quat::from_rotation_z(PI * 0.5)
+    };
+    Mat4::from_rotation_translation(rot, palm_pos)
+}
+
 #[derive(Debug, Clone)]
 pub enum ActorRigKind {
     Procedural { bone_base: usize },
@@ -159,10 +187,11 @@ pub struct LoadedSceneAssets {
     pub actor_rigs: Vec<ActorRigKind>,
 }
 
-const WOOD_SHAFT: [f32; 3] = [0.68, 0.55, 0.40];
-const GRIP_BLACK: [f32; 3] = [0.16, 0.16, 0.18];
-const STEEL_BLADE: [f32; 3] = [0.82, 0.84, 0.88];
-const TASSEL_RED: [f32; 3] = [0.85, 0.11, 0.10];
+const WOOD_SHAFT: [f32; 3] = [0.56, 0.42, 0.28];
+const GRIP_BLACK: [f32; 3] = [0.14, 0.14, 0.16];
+const STEEL_BLADE: [f32; 3] = [0.84, 0.86, 0.90];
+const GUARD_BRONZE: [f32; 3] = [0.58, 0.50, 0.36];
+const TASSEL_RED: [f32; 3] = [0.62, 0.055, 0.065];
 
 pub fn load_scene_assets(
     stage: &StageSpec,
@@ -317,16 +346,11 @@ pub fn load_scene_assets(
                         misen_core::HandSide::Left => native.l_hand_joint,
                     }
                     .unwrap_or(native.hip_joint);
-                    // Attach prop in bind-pose space of the hand joint so `World[hand] * IBM[hand]` moves & scales it!
-                    // In Rigify hand local space (+Y = wrist->fingers), rotating -PI/2 around X aligns blade +Z forward
-                    // out of the grip rather than backwards along the forearm.
+                    // Attach prop in bind-pose closed-fist palm space of the hand joint so `World[hand] * IBM[hand]`
+                    // places the grip cleanly across the curled fingers rather than extending straight out of the fingertips.
                     let hand_bind = native.rest_world[hand_j];
-                    let socket = hand_bind
-                        * Mat4::from_rotation_translation(
-                            Quat::from_rotation_x(-PI * 0.5),
-                            Vec3::new(0.0, 0.08, 0.02),
-                        )
-                        * user_xform;
+                    let socket =
+                        hand_bind * native_hand_socket_local(eq.hand, &eq.asset) * user_xform;
                     let bone_idx = (native.bone_base + hand_j) as u32;
                     match prop_res {
                         ResolvedAsset::LocalFile { path, .. } => {
@@ -364,12 +388,12 @@ pub fn load_scene_assets(
         build_stage_prop(prop, registry, &mut vertices, &mut indices, stage.grey)?;
     }
 
-    // Stage blocking boxes/walls (e.g. alley walls, steps, cover blocks)
+    // Stage blocking boxes/walls with crisp architectural edge bevels (mat_id = 6)
     for b in &stage.boxes {
         let xform =
             Mat4::from_rotation_translation(Quat::from_rotation_y(b.yaw_deg.to_radians()), b.at);
         let g = b.grey.unwrap_or((stage.grey - 0.14).max(0.20));
-        push_box(
+        push_beveled_box(
             &mut vertices,
             &mut indices,
             xform,
@@ -377,7 +401,7 @@ pub fn load_scene_assets(
             b.size * 0.5,
             [g, g, (g + 0.01).min(0.99)],
             STAGE_ROOT_BONE,
-            1,
+            6,
         );
     }
 
@@ -650,6 +674,45 @@ fn load_gltf_skinned_doc(
     let hip_height = rest_world[hip_joint].w_axis.y.abs().max(0.5);
     let r_hand_joint = mapped_humanoid.iter().position(|b| *b == Some(Bone::RHand));
     let l_hand_joint = mapped_humanoid.iter().position(|b| *b == Some(Bone::LHand));
+    let finger_side: Vec<Option<HandSide>> = (0..joint_count)
+        .map(|j| {
+            if !is_finger[j] {
+                return None;
+            }
+            let mut cur = parent[j];
+            while let Some(p) = cur {
+                if Some(p) == r_hand_joint {
+                    return Some(HandSide::Right);
+                }
+                if Some(p) == l_hand_joint {
+                    return Some(HandSide::Left);
+                }
+                cur = parent[p];
+            }
+            None
+        })
+        .collect();
+
+    // Build exact left<->right joint mirror table from glTF joint names (e.g. `.L`<->`.R`, `_L`<->`_R`, `Left`<->`Right`)
+    let lower_names: Vec<String> = joint_nodes
+        .iter()
+        .map(|n| n.name().unwrap_or("").to_ascii_lowercase())
+        .collect();
+    let name_to_idx: HashMap<&str, usize> = lower_names
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.as_str(), i))
+        .collect();
+    let mirror_map: Vec<usize> = (0..joint_count)
+        .map(|j| {
+            let n = &lower_names[j];
+            let swapped = mirror_joint_name(n);
+            swapped
+                .as_deref()
+                .and_then(|s| name_to_idx.get(s).copied())
+                .unwrap_or(j)
+        })
+        .collect();
 
     // Parse all embedded animations from glTF
     let mut embedded_clips = HashMap::new();
@@ -800,7 +863,9 @@ fn load_gltf_skinned_doc(
         rest_world_rot,
         finger_pose_rots,
         is_finger,
+        finger_side,
         mapped_humanoid,
+        mirror_map,
         hip_joint,
         hip_height,
         mesh_scale: scale,
@@ -892,6 +957,33 @@ fn load_embedded_clips_from_slice(
         );
     }
     Ok(embedded_clips)
+}
+
+fn mirror_joint_name(lower: &str) -> Option<String> {
+    // Handle suffixes like `.l`/`.r`, `_l`/`_r`, `-l`/`-r`, and substrings like `left`/`right`
+    for (a, b) in [(".l", ".r"), ("_l", "_r"), ("-l", "-r")] {
+        if let Some(stem) = lower.strip_suffix(a) {
+            return Some(format!("{stem}{b}"));
+        }
+        if let Some(stem) = lower.strip_suffix(b) {
+            return Some(format!("{stem}{a}"));
+        }
+    }
+    for (a, b) in [
+        (".l.", ".r."),
+        ("_l_", "_r_"),
+        (".l_", ".r_"),
+        ("_l.", "_r."),
+        ("left", "right"),
+    ] {
+        if lower.contains(a) {
+            return Some(lower.replacen(a, b, 1));
+        }
+        if lower.contains(b) {
+            return Some(lower.replacen(b, a, 1));
+        }
+    }
+    None
 }
 
 /// Precompute anatomically verified Rigify finger curl rotations (+X curls inward toward palm)
@@ -1040,7 +1132,7 @@ fn build_stage_prop(
         }
         ResolvedAsset::Bundled { id, .. } => match id.as_str() {
             "pillar_low" => {
-                push_box(
+                push_beveled_box(
                     vertices,
                     indices,
                     xform,
@@ -1048,11 +1140,11 @@ fn build_stage_prop(
                     Vec3::new(0.35, 0.6, 0.35),
                     color,
                     STAGE_ROOT_BONE,
-                    1,
+                    6,
                 );
             }
             _ => {
-                push_box(
+                push_beveled_box(
                     vertices,
                     indices,
                     xform,
@@ -1060,7 +1152,7 @@ fn build_stage_prop(
                     Vec3::new(0.4, 0.4, 0.4),
                     color,
                     STAGE_ROOT_BONE,
-                    1,
+                    6,
                 );
             }
         },
@@ -1081,44 +1173,59 @@ fn build_equipped_prop_single_bone(
     let pick = |orig: [f32; 3]| if keep_color { orig } else { [clay_grey; 3] };
     match id {
         "sword" => {
+            // Weighted pommel + wrapped grip + faceted bronze guard + diamond-section double-edged Jian blade
+            push_ellipsoid(
+                vertices,
+                indices,
+                xform,
+                Vec3::new(0.0, 0.0, -0.195),
+                Vec3::new(0.022, 0.018, 0.022),
+                pick(GUARD_BRONZE),
+                bone_idx,
+                2,
+                8,
+                12,
+            );
             push_tapered_capsule(
                 vertices,
                 indices,
                 xform,
                 Vec3::new(0.0, 0.0, -0.18),
-                Vec3::new(0.0, 0.0, 0.04),
-                0.016,
+                Vec3::new(0.0, 0.0, 0.035),
+                0.015,
                 0.016,
                 pick(GRIP_BLACK),
                 bone_idx,
-                2,
+                1,
                 12,
             );
-            push_box(
+            push_beveled_box(
                 vertices,
                 indices,
                 xform,
                 Vec3::new(0.0, 0.0, 0.05),
-                Vec3::new(0.075, 0.014, 0.012),
-                pick(STEEL_BLADE),
+                Vec3::new(0.068, 0.013, 0.014),
+                pick(GUARD_BRONZE),
                 bone_idx,
                 2,
             );
-            push_tapered_capsule(
+            push_diamond_blade(
                 vertices,
                 indices,
                 xform,
-                Vec3::new(0.0, 0.0, 0.06),
-                Vec3::new(0.0, 0.0, 0.90),
-                0.020,
+                0.06,
+                0.92,
+                0.026,
+                0.007,
+                0.011,
                 0.003,
                 pick(STEEL_BLADE),
                 bone_idx,
                 2,
-                12,
             );
         }
         _ => {
+            // Traditional wooden spear shaft + grip wrap + steel collar + diamond spearhead + layered crimson tassel fringe
             push_tapered_capsule(
                 vertices,
                 indices,
@@ -1129,7 +1236,7 @@ fn build_equipped_prop_single_bone(
                 0.014,
                 pick(WOOD_SHAFT),
                 bone_idx,
-                2,
+                1,
                 14,
             );
             push_tapered_capsule(
@@ -1138,51 +1245,62 @@ fn build_equipped_prop_single_bone(
                 xform,
                 Vec3::new(0.0, 0.0, -0.85),
                 Vec3::new(0.0, 0.0, -0.58),
-                0.021,
-                0.019,
+                0.020,
+                0.018,
                 pick(GRIP_BLACK),
                 bone_idx,
-                2,
+                1,
                 12,
             );
             push_tapered_capsule(
                 vertices,
                 indices,
                 xform,
-                Vec3::new(0.0, 0.0, 1.32),
+                Vec3::new(0.0, 0.0, 1.30),
                 Vec3::new(0.0, 0.0, 1.40),
-                0.020,
-                0.026,
-                pick(STEEL_BLADE),
+                0.018,
+                0.021,
+                pick(GUARD_BRONZE),
                 bone_idx,
                 2,
                 12,
             );
-            push_tapered_capsule(
+            push_diamond_blade(
                 vertices,
                 indices,
                 xform,
-                Vec3::new(0.0, 0.0, 1.40),
-                Vec3::new(0.0, 0.0, 1.66),
-                0.025,
-                0.002,
+                1.39,
+                1.70,
+                0.032,
+                0.009,
+                0.018,
+                0.004,
                 pick(STEEL_BLADE),
                 bone_idx,
                 2,
-                12,
             );
-            push_ellipsoid(
-                vertices,
-                indices,
-                xform,
-                Vec3::new(0.0, -0.05, 1.29),
-                Vec3::new(0.045, 0.09, 0.045),
-                pick(TASSEL_RED),
-                bone_idx,
-                3,
-                10,
-                14,
-            );
+            // Multi-strand draped crimson silk tassel fringe around the collar (replaces single ellipsoid!)
+            for k in 0..8 {
+                let ang = (k as f32 / 8.0) * 2.0 * PI;
+                let rx = ang.cos() * 0.018;
+                let ry = ang.sin() * 0.018;
+                let flare_x = ang.cos() * 0.036;
+                let flare_y = ang.sin() * 0.036 - 0.035;
+                let len = if k % 2 == 0 { 0.17 } else { 0.14 };
+                push_tapered_capsule(
+                    vertices,
+                    indices,
+                    xform,
+                    Vec3::new(rx, ry, 1.31),
+                    Vec3::new(flare_x, flare_y, 1.31 - len),
+                    0.011,
+                    0.003,
+                    pick(TASSEL_RED),
+                    bone_idx,
+                    3,
+                    8,
+                );
+            }
         }
     }
 }
@@ -1611,6 +1729,157 @@ fn push_box(
             });
         }
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
+/// Architectural chamfered box (6 inset faces + 12 beveled edge strips + 8 corner facets)
+/// so key & rim lights catch crisp specular edge lines instead of raw flat greybox silhouettes.
+#[allow(clippy::too_many_arguments)]
+fn push_beveled_box(
+    vertices: &mut Vec<SkinnedVertex>,
+    indices: &mut Vec<u32>,
+    xform: Mat4,
+    center: Vec3,
+    half: Vec3,
+    color: [f32; 3],
+    joint_idx: u32,
+    mat_id: u32,
+) {
+    let min_h = half.x.min(half.y).min(half.z);
+    let b = (min_h * 0.10).clamp(0.003, 0.024).min(min_h * 0.35);
+    let i = half - Vec3::splat(b);
+
+    let mut push_tri = |a: Vec3, bb: Vec3, c: Vec3| {
+        let wa = xform.transform_point3(center + a);
+        let wb = xform.transform_point3(center + bb);
+        let wc = xform.transform_point3(center + c);
+        let wn = (wb - wa).cross(wc - wa).normalize_or_zero();
+        let base = vertices.len() as u32;
+        for p in [wa, wb, wc] {
+            vertices.push(SkinnedVertex {
+                pos: p.to_array(),
+                normal: wn.to_array(),
+                color,
+                joints: [joint_idx, 0, 0, 0],
+                weights: [1.0, 0.0, 0.0, 0.0],
+                mat_id,
+                _pad: [0; 3],
+            });
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2]);
+    };
+    let mut push_quad = |p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, out_hint: Vec3| {
+        if (p1 - p0).cross(p2 - p0).dot(out_hint) >= 0.0 {
+            push_tri(p0, p1, p2);
+            push_tri(p0, p2, p3);
+        } else {
+            push_tri(p0, p2, p1);
+            push_tri(p0, p3, p2);
+        }
+    };
+
+    // Helper: 3 vertices around each octant corner `(sx, sy, sz)` belonging to the X, Y, Z main faces
+    let vx = |sx: f32, sy: f32, sz: f32| Vec3::new(sx * half.x, sy * i.y, sz * i.z);
+    let vy = |sx: f32, sy: f32, sz: f32| Vec3::new(sx * i.x, sy * half.y, sz * i.z);
+    let vz = |sx: f32, sy: f32, sz: f32| Vec3::new(sx * i.x, sy * i.y, sz * half.z);
+
+    // 6 main inset faces (outward CCW guaranteed)
+    push_quad(vz(-1.0, -1.0, 1.0), vz(1.0, -1.0, 1.0), vz(1.0, 1.0, 1.0), vz(-1.0, 1.0, 1.0), Vec3::Z);
+    push_quad(vz(1.0, -1.0, -1.0), vz(-1.0, -1.0, -1.0), vz(-1.0, 1.0, -1.0), vz(1.0, 1.0, -1.0), Vec3::NEG_Z);
+    push_quad(vy(-1.0, 1.0, 1.0), vy(1.0, 1.0, 1.0), vy(1.0, 1.0, -1.0), vy(-1.0, 1.0, -1.0), Vec3::Y);
+    push_quad(vy(-1.0, -1.0, -1.0), vy(1.0, -1.0, -1.0), vy(1.0, -1.0, 1.0), vy(-1.0, -1.0, 1.0), Vec3::NEG_Y);
+    push_quad(vx(1.0, -1.0, 1.0), vx(1.0, -1.0, -1.0), vx(1.0, 1.0, -1.0), vx(1.0, 1.0, 1.0), Vec3::X);
+    push_quad(vx(-1.0, -1.0, -1.0), vx(-1.0, -1.0, 1.0), vx(-1.0, 1.0, 1.0), vx(-1.0, 1.0, -1.0), Vec3::NEG_X);
+
+    // 12 beveled edge strips (outward orientation guaranteed by dot product)
+    push_quad(vz(1.0, -1.0, 1.0), vx(1.0, -1.0, 1.0), vx(1.0, 1.0, 1.0), vz(1.0, 1.0, 1.0), Vec3::new(1.0, 0.0, 1.0));
+    push_quad(vx(1.0, -1.0, -1.0), vz(1.0, -1.0, -1.0), vz(1.0, 1.0, -1.0), vx(1.0, 1.0, -1.0), Vec3::new(1.0, 0.0, -1.0));
+    push_quad(vz(-1.0, -1.0, -1.0), vx(-1.0, -1.0, -1.0), vx(-1.0, 1.0, -1.0), vz(-1.0, 1.0, -1.0), Vec3::new(-1.0, 0.0, -1.0));
+    push_quad(vx(-1.0, -1.0, 1.0), vz(-1.0, -1.0, 1.0), vz(-1.0, 1.0, 1.0), vx(-1.0, 1.0, 1.0), Vec3::new(-1.0, 0.0, 1.0));
+    push_quad(vz(-1.0, 1.0, 1.0), vz(1.0, 1.0, 1.0), vy(1.0, 1.0, 1.0), vy(-1.0, 1.0, 1.0), Vec3::new(0.0, 1.0, 1.0));
+    push_quad(vy(-1.0, 1.0, -1.0), vy(1.0, 1.0, -1.0), vz(1.0, 1.0, -1.0), vz(-1.0, 1.0, -1.0), Vec3::new(0.0, 1.0, -1.0));
+    push_quad(vy(-1.0, -1.0, 1.0), vy(1.0, -1.0, 1.0), vz(1.0, -1.0, 1.0), vz(-1.0, -1.0, 1.0), Vec3::new(0.0, -1.0, 1.0));
+    push_quad(vz(-1.0, -1.0, -1.0), vz(1.0, -1.0, -1.0), vy(1.0, -1.0, -1.0), vy(-1.0, -1.0, -1.0), Vec3::new(0.0, -1.0, -1.0));
+    push_quad(vx(1.0, 1.0, 1.0), vx(1.0, 1.0, -1.0), vy(1.0, 1.0, -1.0), vy(1.0, 1.0, 1.0), Vec3::new(1.0, 1.0, 0.0));
+    push_quad(vy(-1.0, 1.0, 1.0), vy(-1.0, 1.0, -1.0), vx(-1.0, 1.0, -1.0), vx(-1.0, 1.0, 1.0), Vec3::new(-1.0, 1.0, 0.0));
+    push_quad(vy(1.0, -1.0, 1.0), vy(1.0, -1.0, -1.0), vx(1.0, -1.0, -1.0), vx(1.0, -1.0, 1.0), Vec3::new(1.0, -1.0, 0.0));
+    push_quad(vx(-1.0, -1.0, 1.0), vx(-1.0, -1.0, -1.0), vy(-1.0, -1.0, -1.0), vy(-1.0, -1.0, 1.0), Vec3::new(-1.0, -1.0, 0.0));
+
+    // 8 corner bevel triangles (oriented outward using octant sign)
+    for sx in [-1.0_f32, 1.0] {
+        for sy in [-1.0_f32, 1.0] {
+            for sz in [-1.0_f32, 1.0] {
+                let a = vx(sx, sy, sz);
+                let bb = vy(sx, sy, sz);
+                let c = vz(sx, sy, sz);
+                let out_dir = Vec3::new(sx, sy, sz);
+                if (bb - a).cross(c - a).dot(out_dir) >= 0.0 {
+                    push_tri(a, bb, c);
+                } else {
+                    push_tri(a, c, bb);
+                }
+            }
+        }
+    }
+}
+
+/// Faceted diamond-section martial blade (double-edged sword / spearhead with central spine ridge).
+#[allow(clippy::too_many_arguments)]
+fn push_diamond_blade(
+    vertices: &mut Vec<SkinnedVertex>,
+    indices: &mut Vec<u32>,
+    xform: Mat4,
+    z0: f32,
+    z_tip: f32,
+    w0: f32,
+    t0: f32,
+    w_mid: f32,
+    t_mid: f32,
+    color: [f32; 3],
+    joint_idx: u32,
+    mat_id: u32,
+) {
+    let z_mid = z0 + (z_tip - z0) * 0.78;
+    let ring = |z: f32, w: f32, t: f32| -> [Vec3; 4] {
+        [
+            Vec3::new(w, 0.0, z),   // right cutting edge
+            Vec3::new(0.0, t, z),   // top central spine
+            Vec3::new(-w, 0.0, z),  // left cutting edge
+            Vec3::new(0.0, -t, z),  // bottom central spine
+        ]
+    };
+    let r0 = ring(z0, w0, t0);
+    let r1 = ring(z_mid, w_mid, t_mid);
+    let tip = Vec3::new(0.0, 0.0, z_tip);
+    let base_c = Vec3::new(0.0, 0.0, z0);
+
+    let mut push_tri = |a: Vec3, b: Vec3, c: Vec3| {
+        let wa = xform.transform_point3(a);
+        let wb = xform.transform_point3(b);
+        let wc = xform.transform_point3(c);
+        let wn = (wb - wa).cross(wc - wa).normalize_or_zero();
+        let base = vertices.len() as u32;
+        for p in [wa, wb, wc] {
+            vertices.push(SkinnedVertex {
+                pos: p.to_array(),
+                normal: wn.to_array(),
+                color,
+                joints: [joint_idx, 0, 0, 0],
+                weights: [1.0, 0.0, 0.0, 0.0],
+                mat_id,
+                _pad: [0; 3],
+            });
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2]);
+    };
+
+    for k in 0..4 {
+        let kn = (k + 1) % 4;
+        // Outward CCW facets (normals point radially away from blade axis)
+        push_tri(r0[k], r1[kn], r1[k]);
+        push_tri(r0[k], r0[kn], r1[kn]);
+        push_tri(r1[k], r1[kn], tip);
+        push_tri(base_c, r0[k], r0[kn]);
     }
 }
 

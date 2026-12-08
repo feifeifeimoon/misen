@@ -1,11 +1,11 @@
 use crate::bvh::{load_bvh_file, MotionClip};
-use crate::gltf_loader::{ActorRigKind, GltfClip, NativeGltfRig};
+use crate::gltf_loader::{native_hand_socket_local, ActorRigKind, GltfClip, NativeGltfRig};
 use crate::ik::{rotation_between, solve_two_bone_positions};
 use crate::skeleton::{
     compute_inverse_binds, eval_actor_fk, Bone, EvaluatedActor, Pose, BONES_PER_ACTOR,
     MAX_SCENE_BONES,
 };
-use glam::{EulerRot, Mat4, Quat, Vec3};
+use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
 use misen_core::{
     eval_shot_camera, map_shot_time, ActorOp, Anchor, AssetKind, AssetRegistry, CameraState,
     GripKind, HandPose, HandSide, MisenError, RelationSide, ResolvedAsset, RootMode, StageIR,
@@ -75,11 +75,11 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
             "martial_ready" => {
                 let crouch = smoothstep(0.0, 0.35, u) * (1.0 - 0.25 * smoothstep(0.6, 1.0, u));
                 let thrust = smoothstep(0.45, 0.88, u);
-                let yaw = -22.0 + 48.0 * thrust;
-                p.root_pos = Vec3::new(-0.12 + 0.28 * thrust, 0.96 - 0.16 * crouch, 0.45 * thrust);
+                let yaw = -24.0 + 30.0 * thrust;
+                p.root_pos = Vec3::new(-0.08 + 0.14 * thrust, 0.96 - 0.16 * crouch, 0.45 * thrust);
                 p.rots[Bone::Pelvis as usize] = eul(12.0 * crouch, yaw, 0.0);
-                p.rots[Bone::Spine as usize] = eul(10.0 + 8.0 * crouch, 14.0 * thrust, 0.0);
-                p.rots[Bone::Chest as usize] = eul(6.0, 16.0 * thrust, -5.0 * thrust);
+                p.rots[Bone::Spine as usize] = eul(10.0 + 6.0 * crouch, 8.0 * thrust, 0.0);
+                p.rots[Bone::Chest as usize] = eul(6.0, 8.0 * thrust, -4.0 * thrust);
                 p.rots[Bone::Head as usize] = eul(-12.0 * crouch, -yaw * 0.55, 0.0);
                 p.rots[Bone::LThigh as usize] = eul(-40.0 * crouch - 15.0 * thrust, 14.0, 10.0);
                 p.rots[Bone::LShin as usize] = eul(52.0 * crouch + 15.0 * thrust, 0.0, 0.0);
@@ -88,11 +88,11 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
                 p.rots[Bone::RShin as usize] = eul(36.0 * crouch + 12.0, 0.0, 0.0);
                 p.rots[Bone::RFoot as usize] = eul(-12.0 * crouch, 0.0, 0.0);
                 p.rots[Bone::RUpperArm as usize] =
-                    eul(-32.0 - 52.0 * thrust, -20.0 + 30.0 * thrust, -18.0);
-                p.rots[Bone::RForearm as usize] = eul(-70.0 + 50.0 * thrust, 0.0, 0.0);
+                    eul(-10.0 - 52.0 * thrust, -12.0 + 16.0 * thrust, -14.0);
+                p.rots[Bone::RForearm as usize] = eul(-86.0 + 42.0 * thrust, 0.0, 0.0);
                 p.rots[Bone::LUpperArm as usize] =
-                    eul(-58.0 - 18.0 * thrust, 22.0 - 10.0 * thrust, 14.0);
-                p.rots[Bone::LForearm as usize] = eul(-45.0 + 22.0 * thrust, 0.0, 0.0);
+                    eul(-54.0 - 20.0 * thrust, -18.0 + 6.0 * thrust, 10.0);
+                p.rots[Bone::LForearm as usize] = eul(-42.0 + 30.0 * thrust, 0.0, 0.0);
                 p.rots[Bone::WeaponR as usize] =
                     eul(-12.0 + 18.0 * thrust, -10.0 + 18.0 * thrust, 0.0);
             }
@@ -113,17 +113,26 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
                     eul(52.0 * air - 20.0 * (1.0 - air), -10.0, -22.0 * air);
                 p.rots[Bone::RShin as usize] = eul(70.0 * air + 40.0 * (1.0 - air), 0.0, 0.0);
                 let twirl = u * 720.0;
-                p.rots[Bone::RUpperArm as usize] =
-                    eul(-128.0 * air - 42.0 * (1.0 - air), 15.0, -30.0 * air);
-                p.rots[Bone::RForearm as usize] = eul(-28.0, 0.0, 0.0);
-                p.rots[Bone::LUpperArm as usize] =
-                    eul(-110.0 * air - 48.0 * (1.0 - air), -18.0, 34.0 * air);
-                p.rots[Bone::LForearm as usize] = eul(-30.0, 0.0, 0.0);
+                p.rots[Bone::RUpperArm as usize] = eul(
+                    -108.0 * air - 24.0 * (1.0 - air),
+                    12.0 * air,
+                    -22.0 * air - 14.0 * (1.0 - air),
+                );
+                p.rots[Bone::RForearm as usize] =
+                    eul(-48.0 * air - 78.0 * (1.0 - air), 0.0, 0.0);
+                p.rots[Bone::LUpperArm as usize] = eul(
+                    -88.0 * air - 66.0 * (1.0 - air),
+                    -24.0 * air - 18.0 * (1.0 - air),
+                    12.0 * air + 14.0 * (1.0 - air),
+                );
+                p.rots[Bone::LForearm as usize] =
+                    eul(-24.0 * air - 34.0 * (1.0 - air), 0.0, 0.0);
                 p.rots[Bone::WeaponR as usize] = eul(twirl * 0.25, 22.0, twirl);
             }
             "lunge_flourish" => {
                 let lunge = smoothstep(0.0, 0.35, u) * (1.0 - smoothstep(0.55, 0.85, u));
                 let settle = smoothstep(0.55, 0.90, u);
+                let neutral = (1.0 - lunge - settle).max(0.0);
                 let yaw = 26.0 - 45.0 * lunge + 28.0 * settle;
                 p.root_pos = Vec3::new(
                     -0.18 * settle,
@@ -148,14 +157,19 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
                 p.rots[Bone::RThigh as usize] = eul(26.0 * lunge - 10.0 * settle, -10.0, -14.0);
                 p.rots[Bone::RShin as usize] = eul(34.0 * lunge + 14.0 * settle, 0.0, 0.0);
                 p.rots[Bone::RUpperArm as usize] = eul(
-                    -48.0 * lunge + 22.0 * settle,
-                    -28.0 * settle,
-                    -42.0 * settle - 16.0,
+                    -46.0 * lunge - 18.0 * settle - 20.0 * neutral,
+                    8.0 * lunge - 8.0 * settle,
+                    -16.0,
                 );
-                p.rots[Bone::RForearm as usize] = eul(-40.0 * lunge - 16.0 * settle, 0.0, 0.0);
-                p.rots[Bone::LUpperArm as usize] =
-                    eul(-32.0 * lunge - 15.0 * settle, 20.0, 56.0 * settle + 14.0);
-                p.rots[Bone::LForearm as usize] = eul(-22.0, 0.0, 0.0);
+                p.rots[Bone::RForearm as usize] =
+                    eul(-48.0 * lunge - 82.0 * settle - 70.0 * neutral, 0.0, 0.0);
+                p.rots[Bone::LUpperArm as usize] = eul(
+                    -82.0 * lunge - 66.0 * settle - 62.0 * neutral,
+                    -22.0,
+                    12.0,
+                );
+                p.rots[Bone::LForearm as usize] =
+                    eul(-16.0 * lunge - 38.0 * settle - 34.0 * neutral, 0.0, 0.0);
                 p.rots[Bone::WeaponR as usize] =
                     eul(-22.0 * lunge + 10.0 * settle, 28.0 * settle, 10.0 * lunge);
             }
@@ -218,7 +232,25 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
         frames.push(p);
     }
 
-    // Also compute world-space deltas for built-in clips so they retarget cleanly onto any glTF rig!
+    // Built-in clips are authored on the procedural I-pose skeleton (arms hanging straight down `-Y`),
+    // whereas glTF/Rigify rigs bind in canonical T-pose (arms horizontal along `+X` / `-X`).
+    // Right-multiply arm world deltas by the exact T-pose -> I-pose calibration quaternion so
+    // retargeting onto T-pose glTF rigs places both arms accurately in front of the body.
+    let arm_rest_cal = |bone_idx: usize| -> Quat {
+        if bone_idx == Bone::LUpperArm as usize
+            || bone_idx == Bone::LForearm as usize
+            || bone_idx == Bone::LHand as usize
+        {
+            Quat::from_rotation_z(-PI * 0.5)
+        } else if bone_idx == Bone::RUpperArm as usize
+            || bone_idx == Bone::RForearm as usize
+            || bone_idx == Bone::RHand as usize
+        {
+            Quat::from_rotation_z(PI * 0.5)
+        } else {
+            Quat::IDENTITY
+        }
+    };
     let world_deltas: Vec<[Quat; BONES_PER_ACTOR]> = frames
         .iter()
         .map(|p| {
@@ -228,6 +260,9 @@ pub fn generate_builtin_clip(id: &str) -> MotionClip {
                     Some(par) => (wr[par] * p.rots[i]).normalize(),
                     None => p.rots[i].normalize(),
                 };
+            }
+            for (i, q) in wr.iter_mut().enumerate() {
+                *q = (*q * arm_rest_cal(i)).normalize();
             }
             wr
         })
@@ -248,6 +283,9 @@ struct CompiledActor {
     yaw_rad: f32,
     scale: f32,
     two_hand_right: bool,
+    two_hand_socket_local: Mat4,
+    grip_right_fist: bool,
+    grip_left_fist: bool,
     look_at: Option<TargetRef>,
     rig: ActorRigKind,
     inv_binds: [Mat4; BONES_PER_ACTOR],
@@ -314,9 +352,11 @@ enum SegmentKind {
     NativeGltfClip {
         clip: GltfClip,
         speed: f32,
+        root: RootMode,
         looped: bool,
         clip_in: f32,
         clip_out: Option<f32>,
+        mirror: bool,
         hand_pose: HandPose,
     },
     Hold {
@@ -416,10 +456,28 @@ impl SceneEvaluator {
             let origin = resolved_pos[&a.name];
             let yaw_rad = resolved_yaw[&a.name].to_radians();
             let scale = a.scale;
-            let two_hand_right = a
+            let two_hand_equip = a
                 .equips
                 .iter()
-                .any(|e| e.hand == HandSide::Right && e.grip == GripKind::TwoHand);
+                .find(|e| e.hand == HandSide::Right && e.grip == GripKind::TwoHand);
+            let two_hand_right = two_hand_equip.is_some();
+            let two_hand_socket_local = two_hand_equip
+                .map(|eq| {
+                    let user_xform = Mat4::from_rotation_translation(
+                        Quat::from_euler(
+                            EulerRot::YXZ,
+                            eq.rot_deg.y.to_radians(),
+                            eq.rot_deg.x.to_radians(),
+                            eq.rot_deg.z.to_radians(),
+                        ),
+                        eq.offset,
+                    );
+                    native_hand_socket_local(eq.hand, &eq.asset) * user_xform
+                })
+                .unwrap_or_else(|| native_hand_socket_local(HandSide::Right, "spear"));
+            let grip_right_fist = a.equips.iter().any(|e| e.hand == HandSide::Right);
+            let grip_left_fist =
+                two_hand_right || a.equips.iter().any(|e| e.hand == HandSide::Left);
 
             let mut segments = Vec::new();
             let mut cursor_t = 0.0_f32;
@@ -455,9 +513,11 @@ impl SceneEvaluator {
                                     kind: SegmentKind::NativeGltfClip {
                                         clip: gclip.clone(),
                                         speed: *speed,
+                                        root: *root,
                                         looped: *looped,
                                         clip_in: *clip_in,
                                         clip_out: *clip_out,
+                                        mirror: *mirror,
                                         hand_pose: *hand_pose,
                                     },
                                 });
@@ -591,6 +651,9 @@ impl SceneEvaluator {
                 yaw_rad,
                 scale,
                 two_hand_right,
+                two_hand_socket_local,
+                grip_right_fist,
+                grip_left_fist,
                 look_at: a.look_at.clone(),
                 rig,
                 inv_binds: compute_inverse_binds(scale),
@@ -772,11 +835,17 @@ impl SceneEvaluator {
                 && (t - seg.t_start) < seg.blend
             {
                 let prev_seg = &a.segments[idx - 1];
+                // Keep looping predecessors advancing naturally during crossfade instead of freezing momentum
+                let prev_t = match &prev_seg.kind {
+                    SegmentKind::NativeGltfClip { looped: true, .. }
+                    | SegmentKind::Clip { looped: true, .. } => t,
+                    _ => prev_seg.t_end,
+                };
                 let prev_mats = eval_native_segment_at(
                     a,
                     native,
                     idx - 1,
-                    prev_seg.t_end,
+                    prev_t,
                     actor_xform,
                     self.walk_clip.as_ref(),
                 );
@@ -813,7 +882,7 @@ impl SceneEvaluator {
         };
 
         if a.two_hand_right {
-            apply_native_two_hand_ik(native, &mut world_mats);
+            apply_native_two_hand_ik(native, &mut world_mats, a.two_hand_socket_local);
         }
 
         // Write native skinning matrices directly into the GPU bone palette
@@ -949,6 +1018,24 @@ fn eval_native_rest_pose(native: &NativeGltfRig, actor_xform: Mat4) -> Vec<Mat4>
     world_mats
 }
 
+#[inline]
+fn effective_finger_pose(
+    native: &NativeGltfRig,
+    j: usize,
+    base_pose: HandPose,
+    grip_right_fist: bool,
+    grip_left_fist: bool,
+) -> HandPose {
+    if base_pose != HandPose::Relaxed {
+        return base_pose;
+    }
+    match native.finger_side.get(j).copied().flatten() {
+        Some(HandSide::Right) if grip_right_fist => HandPose::Fist,
+        Some(HandSide::Left) if grip_left_fist => HandPose::Fist,
+        _ => HandPose::Relaxed,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn eval_native_retargeted_clip(
     native: &NativeGltfRig,
@@ -961,6 +1048,8 @@ fn eval_native_retargeted_clip(
     yaw_rad: f32,
     actor_xform: Mat4,
     hand_pose: HandPose,
+    grip_right_fist: bool,
+    grip_left_fist: bool,
 ) -> Vec<Mat4> {
     let jc = native.joint_count;
     let s = native.mesh_scale;
@@ -999,7 +1088,9 @@ fn eval_native_retargeted_clip(
             let wrot = (yaw_q * deltas[hbone as usize] * native.rest_world_rot[j]).normalize();
             world_mats[j] = Mat4::from_scale_rotation_translation(Vec3::splat(s), wrot, pos);
         } else {
-            let posed_r = (native.rest_r[j] * native.finger_pose_rot(j, hand_pose)).normalize();
+            let eff_pose =
+                effective_finger_pose(native, j, hand_pose, grip_right_fist, grip_left_fist);
+            let posed_r = (native.rest_r[j] * native.finger_pose_rot(j, eff_pose)).normalize();
             let local_posed =
                 Mat4::from_scale_rotation_translation(native.rest_s[j], posed_r, native.rest_t[j]);
             world_mats[j] = match native.parent[j] {
@@ -1077,6 +1168,8 @@ fn precompute_foot_locks(
             yaw_rad,
             actor_xform,
             HandPose::Relaxed,
+            false,
+            false,
         );
         l_pos.push(wm[lf_j].w_axis.truncate());
         r_pos.push(wm[rf_j].w_axis.truncate());
@@ -1243,12 +1336,13 @@ fn eval_native_segment_at(
         SegmentKind::NativeGltfClip {
             clip,
             speed,
+            root,
             looped,
             clip_in,
             clip_out,
+            mirror,
             hand_pose,
         } => {
-            let mut world_mats = vec![Mat4::IDENTITY; native.joint_count];
             let sample_t = sample_window_time(
                 local_t * *speed,
                 *clip_in,
@@ -1256,6 +1350,8 @@ fn eval_native_segment_at(
                 clip.duration,
                 *looped,
             );
+            // Evaluate character-local pose first so root=in_place and mirror=true are exact regardless of yaw/bone roll
+            let mut local_world = vec![Mat4::IDENTITY; native.joint_count];
             for &j in &native.eval_order {
                 let (tr, mut rt, sc) = clip.sample_joint(
                     j,
@@ -1264,21 +1360,82 @@ fn eval_native_segment_at(
                     native.rest_r[j],
                     native.rest_s[j],
                 );
-                if *hand_pose != HandPose::Relaxed && native.is_finger[j] {
-                    rt = (native.rest_r[j] * native.finger_pose_rot(j, *hand_pose)).normalize();
+                let eff_pose = effective_finger_pose(
+                    native,
+                    j,
+                    *hand_pose,
+                    a.grip_right_fist,
+                    a.grip_left_fist,
+                );
+                if eff_pose != HandPose::Relaxed && native.is_finger[j] {
+                    rt = (native.rest_r[j] * native.finger_pose_rot(j, eff_pose)).normalize();
                 }
-                // Preserve each skeleton's own rest bone offsets on child joints so shared native
-                // animations (e.g. male -> female narrowed shoulders) never pull joints apart.
-                let tr_use = if j == 0 || j == native.hip_joint {
+                let mut tr_use = if j == 0 || j == native.hip_joint {
                     tr
                 } else {
                     native.rest_t[j]
                 };
+                if *root == RootMode::InPlace && (j == 0 || j == native.hip_joint) {
+                    tr_use.x = native.rest_t[j].x;
+                    tr_use.z = native.rest_t[j].z;
+                }
                 let local = Mat4::from_scale_rotation_translation(sc, rt, tr_use);
-                world_mats[j] = match native.parent[j] {
-                    Some(p) => world_mats[p] * local,
-                    None => actor_xform * local,
+                local_world[j] = match native.parent[j] {
+                    Some(p) => local_world[p] * local,
+                    None => local,
                 };
+            }
+
+            if *mirror {
+                // Exact axis-agnostic YZ-plane reflection in character space:
+                // mirror_x(q) = (q.x, -q.y, -q.z, q.w) applied to world-space delta of mirror partner `m`.
+                let mut raw_wrot = vec![Quat::IDENTITY; native.joint_count];
+                for j in 0..native.joint_count {
+                    let (_, r, _) = local_world[j].to_scale_rotation_translation();
+                    raw_wrot[j] = r.normalize();
+                }
+                let mirror_quat_x = |q: Quat| Quat::from_xyzw(q.x, -q.y, -q.z, q.w).normalize();
+                let mut mir_local = vec![Mat4::IDENTITY; native.joint_count];
+                for &j in &native.eval_order {
+                    let m = native.mirror_map[j];
+                    let delta_m = (raw_wrot[m] * native.rest_world_rot[m].inverse()).normalize();
+                    let wrot = (mirror_quat_x(delta_m) * native.rest_world_rot[j]).normalize();
+                    let pos = if let Some(p) = native.parent[j] {
+                        if j == native.hip_joint {
+                            let mp = local_world[m].w_axis.truncate();
+                            Vec3::new(-mp.x, mp.y, mp.z)
+                        } else {
+                            mir_local[p].transform_point3(native.rest_t[j])
+                        }
+                    } else {
+                        let mp = local_world[m].w_axis.truncate();
+                        Vec3::new(-mp.x, mp.y, mp.z)
+                    };
+                    let mut final_wrot = wrot;
+                    let eff_pose = effective_finger_pose(
+                        native,
+                        j,
+                        *hand_pose,
+                        a.grip_right_fist,
+                        a.grip_left_fist,
+                    );
+                    if eff_pose != HandPose::Relaxed && native.is_finger[j] {
+                        if let Some(p) = native.parent[j] {
+                            let (_, pr, _) = mir_local[p].to_scale_rotation_translation();
+                            final_wrot =
+                                (pr * native.rest_r[j] * native.finger_pose_rot(j, eff_pose))
+                                    .normalize();
+                        }
+                    }
+                    mir_local[j] =
+                        Mat4::from_scale_rotation_translation(native.rest_s[j], final_wrot, pos);
+                }
+                local_world = mir_local;
+            }
+
+            let mut world_mats = vec![Mat4::IDENTITY; native.joint_count];
+            for j in 0..native.joint_count {
+                world_mats[j] = actor_xform * local_world[j];
             }
             world_mats
         }
@@ -1311,6 +1468,8 @@ fn eval_native_segment_at(
                 a.yaw_rad,
                 actor_xform,
                 *hand_pose,
+                a.grip_right_fist,
+                a.grip_left_fist,
             );
             if let Some(ref fl) = foot_locks {
                 let lock = fl.sample(local_t);
@@ -1391,6 +1550,8 @@ fn eval_native_segment_at(
                     move_yaw,
                     move_xform,
                     HandPose::Relaxed,
+                    a.grip_right_fist,
+                    a.grip_left_fist,
                 )
             } else {
                 eval_native_rest_pose(native, move_xform)
@@ -1399,11 +1560,21 @@ fn eval_native_segment_at(
     }
 }
 
-/// Analytic 2-bone IK for 53-bone native glTF actors with `equip(..., hand=right, grip=two_hand)`.
-/// Pulls the left upper arm / forearm / hand (plus all finger descendants) cleanly onto the weapon shaft.
-fn apply_native_two_hand_ik(native: &NativeGltfRig, world_mats: &mut [Mat4]) {
+/// Analytic 2-bone IK + dual-wrist alignment for 53-bone native glTF actors with
+/// `equip(..., hand=right, grip=two_hand)`.
+///
+/// Aims the right fist cleanly along the spear shaft toward a reachable front-hand grip point,
+/// then solves left-arm 2-bone IK so the left palm cradles the shaft directly in front of the
+/// right fist (authentic overhand/underhand yin-yang spear grip) with zero torso penetration.
+fn apply_native_two_hand_ik(
+    native: &NativeGltfRig,
+    world_mats: &mut [Mat4],
+    socket_local: Mat4,
+) {
     let find = |b: Bone| native.mapped_humanoid.iter().position(|x| *x == Some(b));
-    let (Some(r_hand), Some(l_ua), Some(l_fa), Some(l_ha)) = (
+    let (Some(r_ua), Some(r_fa), Some(r_ha), Some(l_ua), Some(l_fa), Some(l_ha)) = (
+        find(Bone::RUpperArm),
+        find(Bone::RForearm),
         find(Bone::RHand),
         find(Bone::LUpperArm),
         find(Bone::LForearm),
@@ -1411,91 +1582,224 @@ fn apply_native_two_hand_ik(native: &NativeGltfRig, world_mats: &mut [Mat4]) {
     ) else {
         return;
     };
+    let s = native.mesh_scale.max(0.1);
     let chest_pos = find(Bone::Chest)
         .map(|j| world_mats[j].w_axis.truncate())
-        .unwrap_or(world_mats[native.hip_joint].w_axis.truncate() + Vec3::Y * 0.35);
+        .unwrap_or(world_mats[native.hip_joint].w_axis.truncate() + Vec3::Y * 0.35 * s);
+    let r_sh = world_mats[r_ua].w_axis.truncate();
+    let l_sh = world_mats[l_ua].w_axis.truncate();
+    let l_el = world_mats[l_fa].w_axis.truncate();
+    let l_wr = world_mats[l_ha].w_axis.truncate();
+    let arm_reach = ((l_el - l_sh).length() + (l_wr - l_el).length()).max(0.35 * s);
 
-    // Weapon shaft secondary grip point (+0.42m along blade +Z mapped via -PI/2 X socket -> +Y in hand local)
-    let grip_target = world_mats[r_hand].transform_point3(Vec3::new(0.0, 0.44, 0.02));
-    let sh_pos = world_mats[l_ua].w_axis.truncate();
-    let el_pos = world_mats[l_fa].w_axis.truncate();
-    let ha_pos = world_mats[l_ha].w_axis.truncate();
-    let pole =
-        chest_pos + (el_pos - chest_pos).normalize_or_zero() * 0.45 + Vec3::new(0.0, -0.35, -0.25);
+    // Character-local orthonormal reference vectors (invariant under 360-degree spins!)
+    let (_, hip_rot, _) = world_mats[native.hip_joint].to_scale_rotation_translation();
+    let hip_fwd = (hip_rot * native.rest_world_rot[native.hip_joint].inverse() * Vec3::Z)
+        .normalize_or_zero();
+    let left_out = (l_sh - r_sh).normalize_or_zero();
 
-    let (new_el, new_ha) = solve_two_bone_positions(sh_pos, el_pos, ha_pos, grip_target, pole);
-    let delta_u = rotation_between(el_pos - sh_pos, new_el - sh_pos);
+    // Closed-fist palm centers in RHand / LHand local space
+    let palm_local_r = socket_local.w_axis.truncate();
+    let palm_local_l = Vec3::new(-palm_local_r.x, palm_local_r.y, palm_local_r.z);
+    let r_grip = world_mats[r_ha].transform_point3(palm_local_r);
+    let l_palm_anim = world_mats[l_ha].transform_point3(palm_local_l);
 
-    let rotate_about = |m: Mat4, pivot: Vec3, q: Quat| -> Mat4 {
-        let (s, r, t) = m.to_scale_rotation_translation();
-        let nt = pivot + q * (t - pivot);
-        Mat4::from_scale_rotation_translation(s, (q * r).normalize(), nt)
+    // Choose organic two-hand shaft span [0.40..0.52]m anchored at r_grip
+    let anim_span = (l_palm_anim - r_grip).length();
+    let grip_span = anim_span.clamp(0.40 * s, 0.52 * s);
+    let mut dir = if anim_span > 0.08 * s {
+        (l_palm_anim - r_grip) / anim_span
+    } else {
+        (hip_fwd * 0.80 + left_out * 0.50 + Vec3::Y * 0.25).normalize_or_zero()
+    };
+    let mut l_grip = r_grip + dir * grip_span;
+
+    // Keep front grip in front of the torso plane (never cutting through chest/ribs)
+    let fwd_depth = (l_grip - chest_pos).dot(hip_fwd);
+    if fwd_depth < 0.16 * s {
+        l_grip += hip_fwd * (0.16 * s - fwd_depth);
+        dir = (l_grip - r_grip).normalize_or_zero();
+        l_grip = r_grip + dir * grip_span;
+    }
+
+    // Guarantee exact reachability via 2-sphere intersection between (r_grip, grip_span) and (l_sh, max_l_dist)
+    let max_l_dist = arm_reach * 0.88;
+    if (l_grip - l_sh).length() > max_l_dist {
+        let d_vec = l_sh - r_grip;
+        let d = d_vec.length();
+        if d > 1e-4 && d < grip_span + max_l_dist - 0.01 * s {
+            let d_hat = d_vec / d;
+            let a = (grip_span * grip_span - max_l_dist * max_l_dist + d * d) / (2.0 * d);
+            let h = (grip_span * grip_span - a * a).max(0.0).sqrt();
+            let center = r_grip + d_hat * a;
+            let mut perp = (l_grip - center) - d_hat * (l_grip - center).dot(d_hat);
+            if perp.length_squared() < 1e-6 {
+                perp = hip_fwd - d_hat * hip_fwd.dot(d_hat);
+            }
+            l_grip = center + perp.normalize_or_zero() * h;
+        } else if d > 1e-4 {
+            l_grip = r_grip + (d_vec / d) * grip_span;
+        }
+    }
+    let shaft_dir = (l_grip - r_grip).normalize_or_zero();
+    if shaft_dir.length_squared() < 0.5 {
+        return;
+    }
+
+    let collect_descendants = |root_j: usize, mats: &[Mat4]| -> Vec<(usize, Mat4)> {
+        let mut out: Vec<(usize, Mat4)> = Vec::new();
+        for &j in &native.eval_order {
+            if let Some(p) = native.parent[j] {
+                if p == root_j || out.iter().any(|(cj, _)| *cj == p) {
+                    out.push((j, mats[p].inverse() * mats[j]));
+                }
+            }
+        }
+        out
     };
 
-    // Save local transforms of left-hand descendant fingers before updating the arm chain
-    let mut finger_locals: Vec<(usize, Mat4)> = Vec::new();
-    for &j in &native.eval_order {
+    // Build orthonormal hand rotation with local +Z = `z_axis` (shaft) and local +Y aligned cleanly
+    // with `forearm_dir` (wrist -> knuckles) so neither wrist twists backward.
+    let build_hand_rot = |z_axis: Vec3, forearm_dir: Vec3, y_fallback: Vec3| -> Quat {
+        let mut y_proj = forearm_dir - z_axis * forearm_dir.dot(z_axis);
+        if y_proj.length() < 0.25 {
+            let fb = y_fallback - z_axis * y_fallback.dot(z_axis);
+            y_proj = (y_proj + fb * 0.5).normalize_or_zero();
+        }
+        let y_axis = if y_proj.length_squared() > 1e-6 {
+            y_proj.normalize()
+        } else {
+            let any = if z_axis.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+            z_axis.cross(any).normalize()
+        };
+        let x_axis = y_axis.cross(z_axis).normalize();
+        Quat::from_mat3(&Mat3::from_cols(x_axis, y_axis, z_axis)).normalize()
+    };
+
+    // --- Step A: Aim Right Hand (RHand) cleanly along `shaft_dir` ---
+    let r_finger_locals = collect_descendants(r_ha, world_mats);
+    let r_wr = world_mats[r_ha].w_axis.truncate();
+    let r_el = world_mats[r_fa].w_axis.truncate();
+    let r_forearm_dir = (r_wr - r_el).normalize_or_zero();
+    let r_y_fallback = (hip_fwd * 0.65 + left_out * 0.45 - Vec3::Y * 0.35).normalize_or_zero();
+    let r_hand_rot = build_hand_rot(shaft_dir, r_forearm_dir, r_y_fallback);
+    world_mats[r_ha] = Mat4::from_scale_rotation_translation(Vec3::splat(s), r_hand_rot, r_wr);
+    for (j, local_m) in r_finger_locals {
         if let Some(p) = native.parent[j] {
-            if p == l_ha || finger_locals.iter().any(|(fj, _)| *fj == p) {
-                finger_locals.push((j, world_mats[p].inverse() * world_mats[j]));
-            }
+            world_mats[j] = world_mats[p] * local_m;
         }
     }
 
-    world_mats[l_ua] = rotate_about(world_mats[l_ua], sh_pos, delta_u);
-    world_mats[l_fa] = rotate_about(world_mats[l_fa], sh_pos, delta_u);
-    world_mats[l_ha] = rotate_about(world_mats[l_ha], sh_pos, delta_u);
+    // Recompute exact world-space spear transform & exact front grip point on the shaft
+    let weapon_world =
+        world_mats[r_ha] * native.inv_bind[r_ha] * native.rest_world[r_ha] * socket_local;
+    let l_grip_exact = weapon_world.transform_point3(Vec3::new(0.0, 0.0, grip_span / s));
+    let exact_shaft_dir = weapon_world.z_axis.truncate().normalize_or_zero();
+
+    // --- Step B: Solve Left Arm 2-bone IK so Left Palm Center lands directly on `l_grip_exact` ---
+    let l_finger_locals = collect_descendants(l_ha, world_mats);
+    let l_y_fallback = (hip_fwd * 0.65 - left_out * 0.50 - Vec3::Y * 0.30).normalize_or_zero();
+    let mut l_forearm_dir = (l_wr - l_el).normalize_or_zero();
+    let mut l_hand_rot = build_hand_rot(exact_shaft_dir, l_forearm_dir, l_y_fallback);
+
+    let mut pole = l_sh + left_out * 0.65 - Vec3::Y * 0.55 - hip_fwd * 0.25;
+    let mut new_el = l_el;
+    let mut new_wr = l_wr;
+    for _ in 0..2 {
+        let palm_off_w = (l_hand_rot * palm_local_l) * s;
+        let desired_l_wrist = l_grip_exact - palm_off_w;
+        let (el_try, wr_try) = solve_two_bone_positions(l_sh, l_el, l_wr, desired_l_wrist, pole);
+        if (el_try - chest_pos).length() < 0.25 * s {
+            let away = (l_sh - chest_pos).normalize_or_zero();
+            pole = l_sh + (left_out + away).normalize_or_zero() * 0.95 - Vec3::Y * 0.30;
+            let solved = solve_two_bone_positions(l_sh, l_el, l_wr, desired_l_wrist, pole);
+            new_el = solved.0;
+            new_wr = solved.1;
+        } else {
+            new_el = el_try;
+            new_wr = wr_try;
+        }
+        l_forearm_dir = (new_wr - new_el).normalize_or_zero();
+        l_hand_rot = build_hand_rot(exact_shaft_dir, l_forearm_dir, l_y_fallback);
+    }
+
+    let rotate_about = |m: Mat4, pivot: Vec3, q: Quat| -> Mat4 {
+        let (sc, r, t) = m.to_scale_rotation_translation();
+        let nt = pivot + q * (t - pivot);
+        Mat4::from_scale_rotation_translation(sc, (q * r).normalize(), nt)
+    };
+
+    let delta_u = rotation_between(l_el - l_sh, new_el - l_sh);
+    world_mats[l_ua] = rotate_about(world_mats[l_ua], l_sh, delta_u);
+    world_mats[l_fa] = rotate_about(world_mats[l_fa], l_sh, delta_u);
+    world_mats[l_ha] = rotate_about(world_mats[l_ha], l_sh, delta_u);
 
     let mid_el = world_mats[l_fa].w_axis.truncate();
-    let mid_ha = world_mats[l_ha].w_axis.truncate();
-    let delta_l = rotation_between(mid_ha - mid_el, new_ha - mid_el);
+    let mid_wr = world_mats[l_ha].w_axis.truncate();
+    let delta_l = rotation_between(mid_wr - mid_el, new_wr - mid_el);
     world_mats[l_fa] = rotate_about(world_mats[l_fa], mid_el, delta_l);
-    world_mats[l_ha] = rotate_about(world_mats[l_ha], mid_el, delta_l);
+    world_mats[l_ha] = Mat4::from_scale_rotation_translation(Vec3::splat(s), l_hand_rot, new_wr);
 
-    // Re-attach all finger joints cleanly onto the solved left hand
-    for (j, local_m) in finger_locals {
+    // Re-attach all curled left-hand finger joints cleanly onto the solved left hand
+    for (j, local_m) in l_finger_locals {
         if let Some(p) = native.parent[j] {
             world_mats[j] = world_mats[p] * local_m;
         }
     }
 }
 
-/// Gently orient the Head joint toward `target_pt` clamped to natural human neck limits (±50°).
+/// Gently distribute gaze across Neck (35%) and Head (65%) clamped to natural anatomical limits (±48°).
 fn apply_native_head_look_at(
     native: &NativeGltfRig,
     target_pt: Vec3,
     palette: &mut [Mat4; MAX_SCENE_BONES],
     eval: &mut EvaluatedActor,
 ) {
-    let Some(head_j) = native
-        .mapped_humanoid
-        .iter()
-        .position(|b| *b == Some(Bone::Head))
-    else {
+    let find = |b: Bone| native.mapped_humanoid.iter().position(|x| *x == Some(b));
+    let Some(head_j) = find(Bone::Head) else {
         return;
     };
-    let slot = native.bone_base + head_j;
-    if slot >= MAX_SCENE_BONES - 1 {
+    let head_slot = native.bone_base + head_j;
+    if head_slot >= MAX_SCENE_BONES - 1 {
         return;
     }
-    let world_m = palette[slot] * native.inv_bind[head_j].inverse();
-    let (sc, wr, pos) = world_m.to_scale_rotation_translation();
-    let to_tgt = (target_pt - pos).normalize_or_zero();
+    let head_world = palette[head_slot] * native.inv_bind[head_j].inverse();
+    let (h_sc, h_wr, h_pos) = head_world.to_scale_rotation_translation();
+    let to_tgt = (target_pt - h_pos).normalize_or_zero();
     if to_tgt.length_squared() < 1e-4 {
         return;
     }
-    // Current head forward direction derived from bind-pose +Z
-    let cur_fwd = (wr * native.rest_world_rot[head_j].inverse() * Vec3::Z).normalize_or_zero();
+    let cur_fwd = (h_wr * native.rest_world_rot[head_j].inverse() * Vec3::Z).normalize_or_zero();
     if cur_fwd.length_squared() < 1e-4 {
         return;
     }
     let full_delta = Quat::from_rotation_arc(cur_fwd, to_tgt);
     let (axis, angle) = full_delta.to_axis_angle();
-    let clamped_angle = angle.clamp(-50.0_f32.to_radians(), 50.0_f32.to_radians()) * 0.72;
-    let applied = Quat::from_axis_angle(axis, clamped_angle);
-    let new_world = Mat4::from_scale_rotation_translation(sc, (applied * wr).normalize(), pos);
-    palette[slot] = new_world * native.inv_bind[head_j];
-    eval.joint_pos[Bone::Head as usize] = pos;
+    let clamped_angle = angle.clamp(-48.0_f32.to_radians(), 48.0_f32.to_radians()) * 0.75;
+
+    let mut head_pos_after = h_pos;
+    let mut head_rot_after = h_wr;
+    if let Some(neck_j) = find(Bone::Neck) {
+        let neck_slot = native.bone_base + neck_j;
+        if neck_slot < MAX_SCENE_BONES - 1 {
+            let neck_world = palette[neck_slot] * native.inv_bind[neck_j].inverse();
+            let (n_sc, n_wr, n_pos) = neck_world.to_scale_rotation_translation();
+            let q_neck = Quat::from_axis_angle(axis, clamped_angle * 0.35);
+            let new_neck =
+                Mat4::from_scale_rotation_translation(n_sc, (q_neck * n_wr).normalize(), n_pos);
+            palette[neck_slot] = new_neck * native.inv_bind[neck_j];
+            head_pos_after = n_pos + q_neck * (h_pos - n_pos);
+            head_rot_after = (q_neck * h_wr).normalize();
+        }
+    }
+    let q_head = Quat::from_axis_angle(axis, clamped_angle * 0.65);
+    let new_head = Mat4::from_scale_rotation_translation(
+        h_sc,
+        (q_head * head_rot_after).normalize(),
+        head_pos_after,
+    );
+    palette[head_slot] = new_head * native.inv_bind[head_j];
+    eval.joint_pos[Bone::Head as usize] = head_pos_after;
 }
 
 fn sample_segment(

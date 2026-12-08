@@ -88,6 +88,20 @@ pub struct RenderJob<'a> {
     pub motion_blur_samples: u32,
 }
 
+/// Frame-rate-independent Steadicam camera smoothing time constant (seconds).
+/// Returns 0.0 for shots requiring exact synchronization or instant response (Static/Pan/Tilt/Whip/DollyZoom).
+pub fn camera_damping_tau(movement: &CameraMove) -> f32 {
+    match movement {
+        CameraMove::Static { .. }
+        | CameraMove::Pan { .. }
+        | CameraMove::Tilt { .. }
+        | CameraMove::Whip { .. }
+        | CameraMove::DollyZoom { .. } => 0.0,
+        CameraMove::Track { lag, .. } if *lag > 1e-4 => *lag,
+        _ => 0.19,
+    }
+}
+
 pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenError> {
     let ir = job.eval.ir();
     let duration = ir.total_duration();
@@ -227,11 +241,16 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
             Vec::new()
         };
         let mb_samples = job.motion_blur_samples.clamp(1, 8) as usize;
+        // Convert legacy `--motion-blur N` flag into per-pixel velocity shutter angle (0.0=off, 0.50=180-deg cinema)
+        let motion_blur_shutter = if mb_samples > 1 {
+            (0.45 + 0.05 * (mb_samples.saturating_sub(2) as f32)).min(0.75)
+        } else {
+            0.0
+        };
         let dt = 1.0 / fps as f32;
-        let shutter_s = 0.5 * dt; // Classic 180-degree cinema shutter
 
         // Frame-rate-independent Steadicam exponential smoothing (resets cleanly on hard shot cuts;
-        // skipped on Static/Pan/Tilt/Whip so fixed shots & whip pans stay crisp; honors Track { lag }).
+        // skipped on Static/Pan/Tilt/Whip/DollyZoom so fixed shots, whip pans, & dolly-zooms stay locked).
         let mut smooth_eye: Option<glam::Vec3> = None;
         let mut smooth_target: Option<glam::Vec3> = None;
         let mut last_shot_idx: Option<usize> = None;
@@ -239,14 +258,7 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
         let mut eval_smoothed = |t: f32| {
             let mut st = job.eval.eval_frame(t, aspect);
             let shot = &ir.shots[st.shot_idx];
-            let damping_tau = match &shot.movement {
-                CameraMove::Static { .. }
-                | CameraMove::Pan { .. }
-                | CameraMove::Tilt { .. }
-                | CameraMove::Whip { .. } => 0.0,
-                CameraMove::Track { lag, .. } if *lag > 1e-4 => *lag,
-                _ => 0.19, // ~alpha=0.16 at 30fps, now consistent across 24/30/60fps
-            };
+            let damping_tau = camera_damping_tau(&shot.movement);
             if damping_tau <= 1e-4 || last_shot_idx != Some(st.shot_idx) {
                 smooth_eye = Some(st.camera.eye);
                 smooth_target = Some(st.camera.target);
@@ -263,150 +275,63 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
             st
         };
 
-        if mb_samples > 1 {
-            // Symmetric sub-frame cinema motion blur on clay pass across [-0.5*shutter, +0.5*shutter],
-            // while keeping depth/normal/pose razor-sharp at frame center!
-            let px_len = (job.width * job.height * 4) as usize;
-            let mut clay_acc = vec![0u32; px_len];
-            let mut clay_out = vec![0u8; px_len];
-            let center_sample_idx = mb_samples / 2;
+        // Single-pass ping-pong dual-buffered GPU path with per-pixel HDR Velocity-Buffer Motion Blur!
+        // Reset previous frame motion on frame 0 and across hard shot cuts so cuts never smear.
+        let mut prev_state = eval_smoothed(0.0);
+        if let Some(ref mut sim) = video_cloth {
+            sim.step_to(job.eval, prev_state.world_t);
+            sim.build_vertices(&mut cloth_verts);
+            renderer.upload_cloth_vertices(&cloth_verts);
+        }
+        renderer.submit_frame_with_motion(
+            0,
+            &prev_state.camera,
+            &prev_state.camera,
+            &prev_state.bone_palette,
+            &prev_state.bone_palette,
+            &prev_state.actors,
+            &ir.stage,
+            prev_state.fade_factor,
+            0.0,
+            need_depth,
+            need_normal,
+        );
 
-            for f in 0..num_frames {
-                let t_center = f as f32 / fps as f32;
-                let center_state = eval_smoothed(t_center);
-                if let Some(ref mut sim) = video_cloth {
-                    sim.step_to(job.eval, center_state.world_t);
-                    sim.build_vertices(&mut cloth_verts);
-                    renderer.upload_cloth_vertices(&cloth_verts);
-                }
-                clay_acc.fill(0);
-                let mut depth_out = Vec::new();
-                let mut normal_out = Vec::new();
-
-                for s in 0..mb_samples {
-                    let frac = (s as f32 / (mb_samples - 1) as f32) - 0.5;
-                    let is_center = s == center_sample_idx;
-                    let (cam, bones, actors_ref) = if is_center && (frac.abs() < 1e-4) {
-                        (
-                            center_state.camera,
-                            center_state.bone_palette,
-                            center_state.actors.clone(),
-                        )
-                    } else {
-                        let t_sub = (t_center + frac * shutter_s).clamp(0.0, duration);
-                        let mut sub_state = job.eval.eval_frame(t_sub, aspect);
-                        if sub_state.shot_idx == center_state.shot_idx {
-                            sub_state.camera = center_state.camera;
-                        }
-                        (sub_state.camera, sub_state.bone_palette, sub_state.actors)
-                    };
-                    let targets = renderer.render_single_sync(
-                        &cam,
-                        &bones,
-                        &actors_ref,
-                        &ir.stage,
-                        center_state.fade_factor,
-                        is_center && need_depth,
-                        is_center && need_normal,
-                    );
-                    for (a, &v) in clay_acc.iter_mut().zip(targets.clay.iter()) {
-                        *a += v as u32;
-                    }
-                    if is_center {
-                        if need_depth {
-                            depth_out = targets.depth;
-                        }
-                        if need_normal {
-                            normal_out = targets.normal;
-                        }
-                    }
-                }
-
-                let denom = mb_samples as u32;
-                for (o, &a) in clay_out.iter_mut().zip(clay_acc.iter()) {
-                    *o = (a / denom) as u8;
-                }
-                if need_pose {
-                    pose::render_pose_frame(
-                        &center_state.actors,
-                        &center_state.camera,
-                        job.width,
-                        job.height,
-                        &mut pose_buf,
-                    );
-                }
-                for (pk, pipe) in &mut pipes {
-                    match pk {
-                        PassKind::Clay => pipe.write_frame(&clay_out)?,
-                        PassKind::Depth => pipe.write_frame(&depth_out)?,
-                        PassKind::Normal => pipe.write_frame(&normal_out)?,
-                        PassKind::Pose => pipe.write_frame(&pose_buf)?,
-                    }
-                }
-            }
-        } else {
-            // Fast ping-pong dual-buffered path (1 sample/frame)
-            let mut prev_state = eval_smoothed(0.0);
+        let mut prev_slot = 0usize;
+        for f in 1..num_frames {
+            let next_slot = f & 1;
+            let next_t = f as f32 / fps as f32;
+            let next_state = eval_smoothed(next_t);
             if let Some(ref mut sim) = video_cloth {
-                sim.step_to(job.eval, prev_state.world_t);
+                sim.step_to(job.eval, next_state.world_t);
                 sim.build_vertices(&mut cloth_verts);
                 renderer.upload_cloth_vertices(&cloth_verts);
             }
-            renderer.submit_frame(
-                0,
-                &prev_state.camera,
-                &prev_state.bone_palette,
-                &prev_state.actors,
+
+            let same_shot = next_state.shot_idx == prev_state.shot_idx;
+            let (p_cam, p_bones, shutter) = if same_shot {
+                (
+                    &prev_state.camera,
+                    &prev_state.bone_palette,
+                    motion_blur_shutter,
+                )
+            } else {
+                (&next_state.camera, &next_state.bone_palette, 0.0)
+            };
+
+            renderer.submit_frame_with_motion(
+                next_slot,
+                &next_state.camera,
+                p_cam,
+                &next_state.bone_palette,
+                p_bones,
+                &next_state.actors,
                 &ir.stage,
-                prev_state.fade_factor,
+                next_state.fade_factor,
+                shutter,
                 need_depth,
                 need_normal,
             );
-
-            let mut prev_slot = 0usize;
-            for f in 1..num_frames {
-                let next_slot = f & 1;
-                let next_t = f as f32 / fps as f32;
-                let next_state = eval_smoothed(next_t);
-                if let Some(ref mut sim) = video_cloth {
-                    sim.step_to(job.eval, next_state.world_t);
-                    sim.build_vertices(&mut cloth_verts);
-                    renderer.upload_cloth_vertices(&cloth_verts);
-                }
-
-                renderer.submit_frame(
-                    next_slot,
-                    &next_state.camera,
-                    &next_state.bone_palette,
-                    &next_state.actors,
-                    &ir.stage,
-                    next_state.fade_factor,
-                    need_depth,
-                    need_normal,
-                );
-
-                let targets = renderer.read_slot(prev_slot, need_depth, need_normal);
-                if need_pose {
-                    pose::render_pose_frame(
-                        &prev_state.actors,
-                        &prev_state.camera,
-                        job.width,
-                        job.height,
-                        &mut pose_buf,
-                    );
-                }
-                for (pk, pipe) in &mut pipes {
-                    match pk {
-                        PassKind::Clay => pipe.write_frame(&targets.clay)?,
-                        PassKind::Depth => pipe.write_frame(&targets.depth)?,
-                        PassKind::Normal => pipe.write_frame(&targets.normal)?,
-                        PassKind::Pose => pipe.write_frame(&pose_buf)?,
-                    }
-                }
-
-                prev_state = next_state;
-                prev_slot = next_slot;
-            }
 
             let targets = renderer.read_slot(prev_slot, need_depth, need_normal);
             if need_pose {
@@ -425,6 +350,28 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
                     PassKind::Normal => pipe.write_frame(&targets.normal)?,
                     PassKind::Pose => pipe.write_frame(&pose_buf)?,
                 }
+            }
+
+            prev_state = next_state;
+            prev_slot = next_slot;
+        }
+
+        let targets = renderer.read_slot(prev_slot, need_depth, need_normal);
+        if need_pose {
+            pose::render_pose_frame(
+                &prev_state.actors,
+                &prev_state.camera,
+                job.width,
+                job.height,
+                &mut pose_buf,
+            );
+        }
+        for (pk, pipe) in &mut pipes {
+            match pk {
+                PassKind::Clay => pipe.write_frame(&targets.clay)?,
+                PassKind::Depth => pipe.write_frame(&targets.depth)?,
+                PassKind::Normal => pipe.write_frame(&targets.normal)?,
+                PassKind::Pose => pipe.write_frame(&pose_buf)?,
             }
         }
         for (_, pipe) in pipes {

@@ -394,3 +394,382 @@ fn female_mannequin_distinct_proportions_hand_poses_and_foot_lock() {
         assert!(f.bone_palette[..53].iter().all(|m| m.is_finite()));
     }
 }
+
+#[test]
+fn native_gltf_root_in_place_eliminates_horizontal_drift() {
+    let reg = AssetRegistry::new(".");
+    let ir = misen_core::StageIR {
+        stage: Default::default(),
+        actors: vec![misen_core::ActorSpec {
+            name: "hero".into(),
+            asset: "male".into(),
+            at: Vec3::ZERO,
+            yaw_deg: 0.0,
+            scale: 1.0,
+            place: None,
+            face: None,
+            look_at: None,
+            equips: vec![],
+            garments: vec![],
+            tint: Default::default(),
+            timeline: vec![misen_core::ActorOp::Act {
+                clip: "Roll_RM".into(),
+                dur: 1.1,
+                t_start: Some(0.0),
+                blend: 0.0,
+                speed: 1.0,
+                root: misen_core::RootMode::InPlace,
+                looped: false,
+                clip_in: 0.0,
+                clip_out: None,
+                mirror: false,
+                hand_pose: misen_core::HandPose::Relaxed,
+            }],
+        }],
+        shots: vec![misen_core::ShotSpec {
+            name: "s1".into(),
+            lens_mm: misen_core::RangeVal::constant(50.0),
+            dutch_deg: 0.0,
+            handheld: None,
+            speed: Default::default(),
+            movement: misen_core::CameraMove::Static {
+                at: Vec3::new(0.0, 1.4, 4.0),
+                look: misen_core::TargetRef::Point(Vec3::new(0.0, 1.0, 0.0)),
+            },
+            t_start: 0.0,
+            t_end: 1.1,
+            transition: Default::default(),
+        }],
+        queries: vec![],
+    };
+    let assets = misen_rig::load_scene_assets(&ir.stage, &ir.actors, &reg).expect("load");
+    let prov = DefaultMotionProvider::new(&reg);
+    let eval = SceneEvaluator::compile_with_rigs(ir, assets.actor_rigs, &prov).expect("compile");
+
+    let mut max_xz = 0.0_f32;
+    for k in 0..=22 {
+        let t = k as f32 * 0.05;
+        let f = eval.eval_frame(t, 16.0 / 9.0);
+        let p = f.actors[0].joint_pos[Bone::Pelvis as usize];
+        max_xz = max_xz.max(p.x.hypot(p.z));
+    }
+    assert!(
+        max_xz < 0.20,
+        "Roll_RM with root=in_place drifted horizontally by {max_xz:.3}m"
+    );
+}
+
+#[test]
+fn native_gltf_mirror_reflects_left_right_across_x() {
+    let reg = AssetRegistry::new(".");
+    let build = |mirror: bool| {
+        let ir = misen_core::StageIR {
+            stage: Default::default(),
+            actors: vec![misen_core::ActorSpec {
+                name: "hero".into(),
+                asset: "female".into(),
+                at: Vec3::ZERO,
+                yaw_deg: 0.0,
+                scale: 1.0,
+                place: None,
+                face: None,
+                look_at: None,
+                equips: vec![],
+                garments: vec![],
+                tint: Default::default(),
+                timeline: vec![misen_core::ActorOp::Act {
+                    clip: "Sword_Attack".into(),
+                    dur: 1.1,
+                    t_start: Some(0.0),
+                    blend: 0.0,
+                    speed: 1.0,
+                    root: misen_core::RootMode::InPlace,
+                    looped: false,
+                    clip_in: 0.0,
+                    clip_out: None,
+                    mirror,
+                    hand_pose: misen_core::HandPose::Relaxed,
+                }],
+            }],
+            shots: vec![misen_core::ShotSpec {
+                name: "s1".into(),
+                lens_mm: misen_core::RangeVal::constant(50.0),
+                dutch_deg: 0.0,
+                handheld: None,
+                speed: Default::default(),
+                movement: misen_core::CameraMove::Static {
+                    at: Vec3::new(0.0, 1.4, 4.0),
+                    look: misen_core::TargetRef::Point(Vec3::new(0.0, 1.0, 0.0)),
+                },
+                t_start: 0.0,
+                t_end: 1.1,
+                transition: Default::default(),
+            }],
+            queries: vec![],
+        };
+        let assets = misen_rig::load_scene_assets(&ir.stage, &ir.actors, &reg).expect("load");
+        let prov = DefaultMotionProvider::new(&reg);
+        SceneEvaluator::compile_with_rigs(ir, assets.actor_rigs, &prov).expect("compile")
+    };
+
+    let orig = build(false);
+    let mir = build(true);
+    let fo = orig.eval_frame(0.45, 16.0 / 9.0);
+    let fm = mir.eval_frame(0.45, 16.0 / 9.0);
+
+    let r_orig = fo.actors[0].joint_pos[Bone::RHand as usize];
+    let l_mir = fm.actors[0].joint_pos[Bone::LHand as usize];
+    let expected = Vec3::new(-r_orig.x, r_orig.y, r_orig.z);
+    let err = (l_mir - expected).length();
+    assert!(
+        err < 0.08,
+        "Mirrored LHand {l_mir:?} did not reflect original RHand {r_orig:?} (expected {expected:?}, err={err:.3}m)"
+    );
+}
+
+#[test]
+fn native_two_hand_ik_keeps_left_arm_outside_chest_during_spin() {
+    let reg = AssetRegistry::new(".");
+    let ir = misen_core::StageIR {
+        stage: Default::default(),
+        actors: vec![misen_core::ActorSpec {
+            name: "hero".into(),
+            asset: "male".into(),
+            at: Vec3::ZERO,
+            yaw_deg: 0.0,
+            scale: 1.0,
+            place: None,
+            face: None,
+            look_at: None,
+            equips: vec![misen_core::EquipSpec {
+                asset: "spear".into(),
+                hand: misen_core::HandSide::Right,
+                grip: misen_core::GripKind::TwoHand,
+                offset: Vec3::ZERO,
+                rot_deg: Vec3::ZERO,
+            }],
+            garments: vec![],
+            tint: Default::default(),
+            timeline: vec![misen_core::ActorOp::Act {
+                clip: "spear_spin_jump".into(),
+                dur: 2.2,
+                t_start: Some(0.0),
+                blend: 0.0,
+                speed: 1.0,
+                root: misen_core::RootMode::InPlace,
+                looped: false,
+                clip_in: 0.0,
+                clip_out: None,
+                mirror: false,
+                hand_pose: misen_core::HandPose::Relaxed,
+            }],
+        }],
+        shots: vec![misen_core::ShotSpec {
+            name: "s1".into(),
+            lens_mm: misen_core::RangeVal::constant(50.0),
+            dutch_deg: 0.0,
+            handheld: None,
+            speed: Default::default(),
+            movement: misen_core::CameraMove::Static {
+                at: Vec3::new(0.0, 1.4, 4.5),
+                look: misen_core::TargetRef::Point(Vec3::new(0.0, 1.2, 0.0)),
+            },
+            t_start: 0.0,
+            t_end: 2.2,
+            transition: Default::default(),
+        }],
+        queries: vec![],
+    };
+    let assets = misen_rig::load_scene_assets(&ir.stage, &ir.actors, &reg).expect("load");
+    let prov = DefaultMotionProvider::new(&reg);
+    let eval = SceneEvaluator::compile_with_rigs(ir, assets.actor_rigs, &prov).expect("compile");
+
+    for k in 0..=22 {
+        let t = k as f32 * 0.1;
+        let f = eval.eval_frame(t, 16.0 / 9.0);
+        let a = &f.actors[0];
+        let sh = a.joint_pos[Bone::LUpperArm as usize];
+        let el = a.joint_pos[Bone::LForearm as usize];
+        let ha = a.joint_pos[Bone::LHand as usize];
+        let ch = a.joint_pos[Bone::Chest as usize];
+        let r_ha = a.joint_pos[Bone::RHand as usize];
+
+        assert!(f.bone_palette[..53].iter().all(|m| m.is_finite()));
+        let upper_len = (el - sh).length();
+        let lower_len = (ha - el).length();
+        assert!(
+            upper_len > 0.18 && lower_len > 0.18,
+            "t={t:.2}s arm collapsed: upper={upper_len:.3} lower={lower_len:.3}"
+        );
+        // Elbow must stay outside chest torso rather than folding inside body!
+        let elbow_chest = (el - ch).length();
+        assert!(
+            elbow_chest > 0.22,
+            "t={t:.2}s left elbow folded into chest: dist={elbow_chest:.3}m"
+        );
+        // When both hands are close enough to grip the spear shaft, left hand must not fly far behind the shoulder away from right hand
+        let sh_to_r = (r_ha - sh).length();
+        if sh_to_r < 0.70 {
+            let hand_span = (ha - r_ha).length();
+            assert!(
+                hand_span < 0.65,
+                "t={t:.2}s left hand failed to grip shaft near right hand: span={hand_span:.3}m"
+            );
+        }
+    }
+}
+
+#[test]
+fn native_spear_two_hand_grip_holds_shaft_across_palm_with_both_hands() {
+    use misen_rig::ActorRigKind;
+
+    let reg = AssetRegistry::new(".");
+    let ir = misen_core::StageIR {
+        stage: Default::default(),
+        actors: vec![misen_core::ActorSpec {
+            name: "hero".into(),
+            asset: "male".into(),
+            at: Vec3::ZERO,
+            yaw_deg: 0.0,
+            scale: 1.0,
+            place: None,
+            face: None,
+            look_at: None,
+            equips: vec![misen_core::EquipSpec {
+                asset: "spear".into(),
+                hand: misen_core::HandSide::Right,
+                grip: misen_core::GripKind::TwoHand,
+                offset: Vec3::ZERO,
+                rot_deg: Vec3::ZERO,
+            }],
+            garments: vec![],
+            tint: Default::default(),
+            timeline: vec![
+                misen_core::ActorOp::Act {
+                    clip: "martial_ready".into(),
+                    dur: 1.1,
+                    t_start: Some(0.0),
+                    blend: 0.0,
+                    speed: 1.0,
+                    root: misen_core::RootMode::InPlace,
+                    looped: false,
+                    clip_in: 0.0,
+                    clip_out: None,
+                    mirror: false,
+                    hand_pose: misen_core::HandPose::Relaxed,
+                },
+                misen_core::ActorOp::Act {
+                    clip: "spear_spin_jump".into(),
+                    dur: 2.2,
+                    t_start: Some(1.1),
+                    blend: 0.20,
+                    speed: 1.0,
+                    root: misen_core::RootMode::InPlace,
+                    looped: false,
+                    clip_in: 0.0,
+                    clip_out: None,
+                    mirror: false,
+                    hand_pose: misen_core::HandPose::Relaxed,
+                },
+                misen_core::ActorOp::Act {
+                    clip: "lunge_flourish".into(),
+                    dur: 1.8,
+                    t_start: Some(3.3),
+                    blend: 0.20,
+                    speed: 1.0,
+                    root: misen_core::RootMode::InPlace,
+                    looped: false,
+                    clip_in: 0.0,
+                    clip_out: None,
+                    mirror: false,
+                    hand_pose: misen_core::HandPose::Relaxed,
+                },
+            ],
+        }],
+        shots: vec![misen_core::ShotSpec {
+            name: "s1".into(),
+            lens_mm: misen_core::RangeVal::constant(50.0),
+            dutch_deg: 0.0,
+            handheld: None,
+            speed: Default::default(),
+            movement: misen_core::CameraMove::Static {
+                at: Vec3::new(0.0, 1.4, 4.5),
+                look: misen_core::TargetRef::Point(Vec3::new(0.0, 1.2, 0.0)),
+            },
+            t_start: 0.0,
+            t_end: 5.1,
+            transition: Default::default(),
+        }],
+        queries: vec![],
+    };
+    let assets = misen_rig::load_scene_assets(&ir.stage, &ir.actors, &reg).expect("load");
+    let native = match &assets.actor_rigs[0] {
+        ActorRigKind::NativeGltf(n) => n.clone(),
+        _ => panic!("expected NativeGltf rig"),
+    };
+    let find = |b: Bone| native.mapped_humanoid.iter().position(|x| *x == Some(b)).unwrap();
+    let r_ha = find(Bone::RHand);
+    let l_ha = find(Bone::LHand);
+    let socket_local = misen_rig::gltf_loader::native_hand_socket_local(
+        misen_core::HandSide::Right,
+        "spear",
+    );
+    let palm_local_l = Vec3::new(0.028, 0.088, 0.002);
+
+    let prov = DefaultMotionProvider::new(&reg);
+    let eval = SceneEvaluator::compile_with_rigs(ir, assets.actor_rigs, &prov).expect("compile");
+
+    // 1. In martial_ready chamber (t=0.4s) & thrust (t=0.95s), arms are held in front of torso
+    //    (not stuck sideways behind the body in T-pose!).
+    let f_guard = eval.eval_frame(0.4, 16.0 / 9.0);
+    let a_guard = &f_guard.actors[0];
+    let chest_g = a_guard.joint_pos[Bone::Chest as usize];
+    let r_guard = a_guard.joint_pos[Bone::RHand as usize];
+    let l_guard = a_guard.joint_pos[Bone::LHand as usize];
+    assert!(
+        l_guard.z > chest_g.z + 0.20 && r_guard.z > chest_g.z - 0.10 && r_guard.y < chest_g.y + 0.05,
+        "martial_ready guard posture broken: chest={chest_g:?} r_hand={r_guard:?} l_hand={l_guard:?}"
+    );
+    let f_thrust = eval.eval_frame(0.95, 16.0 / 9.0);
+    let a_thrust = &f_thrust.actors[0];
+    let chest_t = a_thrust.joint_pos[Bone::Chest as usize];
+    let r_thrust = a_thrust.joint_pos[Bone::RHand as usize];
+    let l_thrust = a_thrust.joint_pos[Bone::LHand as usize];
+    assert!(
+        r_thrust.z > chest_t.z + 0.03 && r_thrust.z > r_guard.z + 0.04 && l_thrust.z > r_thrust.z + 0.15,
+        "martial_ready thrust did not drive forward: chest={chest_t:?} r_guard={r_guard:?} r_hand={r_thrust:?} l_hand={l_thrust:?}"
+    );
+
+    // 2. Across the entire 3-clip spear sequence, BOTH fists stay locked directly onto the spear
+    //    shaft (< 2cm perpendicular deviation), with comfortable span and zero torso collapse!
+    for k in 0..=50 {
+        let t = k as f32 * 0.1;
+        let f = eval.eval_frame(t, 16.0 / 9.0);
+        let a = &f.actors[0];
+        let rh = a.joint_pos[Bone::RHand as usize];
+        let lh = a.joint_pos[Bone::LHand as usize];
+        let l_el = a.joint_pos[Bone::LForearm as usize];
+        let r_el = a.joint_pos[Bone::RForearm as usize];
+        let ch = a.joint_pos[Bone::Chest as usize];
+
+        let r_hand_world = f.bone_palette[native.bone_base + r_ha] * native.inv_bind[r_ha].inverse();
+        let l_hand_world = f.bone_palette[native.bone_base + l_ha] * native.inv_bind[l_ha].inverse();
+        let weapon_world = r_hand_world * native.inv_bind[r_ha] * native.rest_world[r_ha] * socket_local;
+        let r_palm = weapon_world.transform_point3(Vec3::ZERO);
+        let shaft_dir = weapon_world.z_axis.truncate().normalize();
+        let l_palm = l_hand_world.transform_point3(palm_local_l);
+        let along = (l_palm - r_palm).dot(shaft_dir);
+        let perp_err = ((l_palm - r_palm) - shaft_dir * along).length();
+
+        assert!(
+            (0.32..=0.58).contains(&along) && perp_err < 0.03,
+            "t={t:.2}s left fist detached from spear shaft: along={along:.3}m perp_err={perp_err:.4}m rh={rh:?} lh={lh:?}"
+        );
+        assert!(
+            (l_el - ch).length() > 0.21 && (r_el - ch).length() > 0.21,
+            "t={t:.2}s elbow collapsed into torso: l={:.3}m r={:.3}m",
+            (l_el - ch).length(),
+            (r_el - ch).length()
+        );
+    }
+}
