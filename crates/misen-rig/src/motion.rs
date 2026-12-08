@@ -336,6 +336,7 @@ pub struct FrameState {
     pub camera: CameraState,
     pub shot_idx: usize,
     pub fade_factor: f32,
+    pub world_t: f32,
 }
 
 pub struct SceneEvaluator {
@@ -715,6 +716,7 @@ impl SceneEvaluator {
             camera,
             shot_idx,
             fade_factor,
+            world_t,
         }
     }
 

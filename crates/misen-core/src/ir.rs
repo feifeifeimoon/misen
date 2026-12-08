@@ -125,6 +125,23 @@ pub struct StageBoxSpec {
     pub grey: Option<f32>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct WindSpec {
+    pub dir: Vec3,
+    pub speed: f32,
+    pub gust: f32,
+}
+
+impl Default for WindSpec {
+    fn default() -> Self {
+        Self {
+            dir: Vec3::new(1.0, 0.0, 0.25),
+            speed: 0.0,
+            gust: 0.35,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StageSpec {
     pub kind: StageKind,
@@ -132,6 +149,8 @@ pub struct StageSpec {
     pub shadow: f32,
     pub aspect: AspectRatio,
     pub light: LightSpec,
+    #[serde(default)]
+    pub wind: WindSpec,
     pub props: Vec<PropSpec>,
     pub boxes: Vec<StageBoxSpec>,
 }
@@ -144,6 +163,7 @@ impl Default for StageSpec {
             shadow: 0.65,
             aspect: AspectRatio::Widescreen16x9,
             light: LightSpec::default(),
+            wind: WindSpec::default(),
             props: Vec::new(),
             boxes: Vec::new(),
         }
@@ -300,6 +320,47 @@ pub enum ActorOp {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GarmentKind {
+    Cloak,
+    Skirt,
+    Ribbon,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct GarmentSpec {
+    pub kind: GarmentKind,
+    pub grey: f32,
+    pub stiffness: f32,
+    pub length: f32,
+}
+
+impl GarmentSpec {
+    pub fn with_defaults(kind: GarmentKind) -> Self {
+        match kind {
+            GarmentKind::Cloak => Self {
+                kind,
+                grey: 0.72,
+                stiffness: 1.0,
+                length: 1.0,
+            },
+            GarmentKind::Skirt => Self {
+                kind,
+                grey: 0.82,
+                stiffness: 1.0,
+                length: 1.0,
+            },
+            GarmentKind::Ribbon => Self {
+                kind,
+                grey: 0.65,
+                stiffness: 0.8,
+                length: 1.0,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActorSpec {
     pub name: String,
@@ -311,6 +372,8 @@ pub struct ActorSpec {
     pub face: Option<TargetRef>,
     pub look_at: Option<TargetRef>,
     pub equips: Vec<EquipSpec>,
+    #[serde(default)]
+    pub garments: Vec<GarmentSpec>,
     pub tint: TintSpec,
     pub timeline: Vec<ActorOp>,
 }

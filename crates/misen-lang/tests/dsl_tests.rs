@@ -94,4 +94,25 @@ fn embeds_concise_spec_and_gbnf() {
     assert!(SPEC_GBNF.contains("root"));
     assert!(SPEC_GBNF.contains("dolly_zoom"));
     assert!(SPEC_GBNF.contains("hand_pose"));
+    assert!(SPEC_GBNF.contains("wear"));
+    assert!(SPEC_GBNF.contains("wind"));
+}
+
+#[test]
+fn parses_wear_and_wind_cloth_operators() {
+    let src = r#"
+stage = cyclorama(grey=0.84) | wind(dir=(1, 0, -0.5), speed=2.4, gust=0.5)
+hero  = mannequin("female")
+      | wear("cloak", grey=0.68, stiffness=1.1, length=0.95)
+      | wear(skirt)
+      | act("baduanjin", dur=2.0)
+shot1 = cam(lens=58) | frame(hero, shot=ws) | cut(dur=2.0)
+"#;
+    let ir = parse_misen(src).expect("wear and wind should parse cleanly");
+    assert!((ir.stage.wind.speed - 2.4).abs() < 1e-4);
+    assert!((ir.stage.wind.gust - 0.5).abs() < 1e-4);
+    assert_eq!(ir.actors[0].garments.len(), 2);
+    assert_eq!(ir.actors[0].garments[0].kind, GarmentKind::Cloak);
+    assert!((ir.actors[0].garments[0].grey - 0.68).abs() < 1e-4);
+    assert_eq!(ir.actors[0].garments[1].kind, GarmentKind::Skirt);
 }

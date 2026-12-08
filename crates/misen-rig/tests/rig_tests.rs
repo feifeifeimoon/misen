@@ -69,6 +69,7 @@ fn diagnostics_runs_fast_and_catches_axis_crossing() {
                 face: None,
                 look_at: None,
                 equips: vec![],
+                garments: vec![],
                 tint: Default::default(),
                 timeline: vec![misen_core::ActorOp::Act {
                     clip: "martial_ready".into(),
@@ -101,6 +102,7 @@ fn diagnostics_runs_fast_and_catches_axis_crossing() {
                 }),
                 look_at: None,
                 equips: vec![],
+                garments: vec![],
                 tint: Default::default(),
                 timeline: vec![misen_core::ActorOp::Act {
                     clip: "guard_idle".into(),
@@ -191,6 +193,7 @@ fn native_gltf_hold_moveto_and_slim_scale_work_cleanly() {
                 offset: Vec3::new(0.01, 0.02, 0.03),
                 rot_deg: Vec3::new(5.0, 10.0, 0.0),
             }],
+            garments: vec![],
             tint: Default::default(),
             timeline: vec![
                 misen_core::ActorOp::Act {
@@ -280,6 +283,7 @@ fn female_mannequin_distinct_proportions_hand_poses_and_foot_lock() {
                 face: None,
                 look_at: None,
                 equips: vec![],
+                garments: vec![],
                 tint: misen_core::TintSpec::default(),
                 timeline: vec![misen_core::ActorOp::Act {
                     clip: clip.into(),

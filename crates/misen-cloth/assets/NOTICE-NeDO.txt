@@ -1,0 +1,11 @@
+NeDO Pretrained Weights Attribution
+===================================
+
+File: nedo_v1_f16.bin
+Derived from: checkpoints/2026-12-05.pt (float32 -> IEEE-754 float16 flat binary conversion)
+Source project: Neural Deformable Optimizer (NeDO)
+Authors: Jingyu Zhou, Chenyang Zhou, Junjie Cao, Miles Macklin, Anka He Chen
+Institutions: Dalian University of Technology & NVIDIA
+Repository: https://github.com/zhojyu/nedo
+Project page: https://zhoujingyu.com/nedo/
+License: Apache License 2.0

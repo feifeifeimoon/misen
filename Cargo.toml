@@ -5,6 +5,7 @@ members = [
     "crates/misen-core",
     "crates/misen-lang",
     "crates/misen-rig",
+    "crates/misen-cloth",
     "crates/misen-render",
     "crates/misen",
 ]
@@ -13,6 +14,7 @@ default-members = [
     "crates/misen-core",
     "crates/misen-lang",
     "crates/misen-rig",
+    "crates/misen-cloth",
     "crates/misen-render",
     "crates/misen",
 ]

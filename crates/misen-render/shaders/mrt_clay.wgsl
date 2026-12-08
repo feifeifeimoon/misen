@@ -247,8 +247,10 @@ fn ggx_specular(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, roughness: f32, f0: f3
 }
 
 @fragment
-fn fs_main(in: VsOut) -> MrtOut {
-    let n = normalize(in.world_normal);
+fn fs_main(in: VsOut, @builtin(front_facing) is_front: bool) -> MrtOut {
+    let flip = select(1.0, -1.0, in.mat_id == 5u && !is_front);
+    let n = normalize(in.world_normal) * flip;
+    let v_n_raw = normalize(in.view_normal) * flip;
     let v = normalize(u.cam_pos.xyz - in.world_pos);
     let l = normalize(u.light_dir.xyz);
 
@@ -324,16 +326,20 @@ fn fs_main(in: VsOut) -> MrtOut {
         let rim_back = clamp(dot(n, normalize(vec3<f32>(-l.x, 0.42, -l.z))) * 0.5 + 0.55, 0.28, 1.0);
         let rim = pow(1.0 - ndv, 2.75) * rim_str * (0.55 + 0.45 * max(n.y * 0.5 + 0.5, 0.22)) * rim_back;
 
-        // Silky GGX porcelain sheen (broad soft specular on clay, tighter on weapon steel)
-        let rough = select(0.42, 0.24, in.mat_id == 2u);
-        let f0 = select(0.036, 0.16, in.mat_id == 2u);
-        let spec_scale = select(0.62, 1.15, in.mat_id == 2u);
+        // Silky GGX porcelain sheen (matte fabric for cloth mat_id==5, broad porcelain for body, tighter for weapon)
+        let is_cloth = in.mat_id == 5u;
+        let rough = select(select(0.42, 0.24, in.mat_id == 2u), 0.78, is_cloth);
+        let f0 = select(select(0.036, 0.16, in.mat_id == 2u), 0.022, is_cloth);
+        let spec_scale = select(select(0.62, 1.15, in.mat_id == 2u), 0.26, is_cloth);
         let spec = ggx_specular(n, v, l, rough, f0) * ndl * spec_scale * shadow_term;
+
+        // Soft fabric grazing sheen on cloth folds for clear silhouette readability
+        let cloth_sheen = select(0.0, pow(1.0 - ndv, 3.2) * 0.14 * (0.4 + 0.6 * shadow_term), is_cloth);
 
         let ground_ao = clamp(0.74 + 0.26 * smoothstep(0.0, 0.55, in.world_pos.y), 0.74, 1.0);
         let albedo = pow(in.color, vec3<f32>(2.2));
         shaded = albedo * (key_light + (sky_fill + card_fill + floor_bounce) * ground_ao)
-               + vec3<f32>(1.01, 1.00, 0.99) * (rim + spec);
+               + vec3<f32>(1.01, 1.00, 0.99) * (rim + spec + cloth_sheen);
     }
 
     // Adaptive ControlNet Depth (inverse linear, white near -> black far)
@@ -342,8 +348,8 @@ fn fs_main(in: VsOut) -> MrtOut {
     let d_norm = clamp(1.0 - (in.view_depth - d_near) / max(d_span, 1.0), 0.0, 1.0);
     let depth_val = select(d_norm, d_norm * 0.50, in.mat_id == 4u);
 
-    // ControlNet Normal (camera space [-1,1] -> [0,1])
-    let vn = normalize(in.view_normal) * 0.5 + vec3<f32>(0.5);
+    // ControlNet Normal (camera space [-1,1] -> [0,1], double-sided safe for cloth!)
+    let vn = v_n_raw * 0.5 + vec3<f32>(0.5);
 
     var out: MrtOut;
     // Store linear HDR clay in RGB and exact linear view_depth in A (for Pass 3 SSAO!)

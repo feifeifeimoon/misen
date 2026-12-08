@@ -14,12 +14,14 @@ STAGE:
   stage = cyclorama(grey=0.84, shadow=0.65) | void(grey=0.84)
         | aspect(16:9 | 9:16 | 2.39:1 | 4:3 | 1:1)
         | light(preset=studio|rembrandt|rim_noir|overhead, yaw=35, pitch=55, soft=0.7, fill=0.45)
+        | wind(dir=(1,0,0.3), speed=2.0, gust=0.4)
         | prop("id_or_glb", at=(x,y,z), yaw=0, scale=1.0)
         | box(at=(x,y,z), size=(sx,sy,sz), yaw=0, grey=0.72)   # alias: wall(...)
 
 ACTORS (multi-actor supported; `actor` alias for `mannequin`; built-ins: "male", "female", "capsule"):
   hero = mannequin("female", at=(0,0,0), yaw=0, scale=1.0)
        | place(front_of|behind|left_of|right_of=other, dist=3.0) | face(other) | look_at(other)
+       | wear("cloak"|"skirt"|"ribbon", grey=0.72, stiffness=1.0, length=1.0)
        | equip("spear", hand=right|left, grip=one_hand|two_hand)
        | tint(body=0.93, joint=0.78, prop=keep|clay)
        | act("clip_or_file://.bvh", dur=2.0, t=auto, blend=0.2, speed=1.0, root=keep_xz|in_place|reset, clip_in=0, clip_out=, mirror=false, hand_pose=relaxed|dance|fist|sword_finger|open)

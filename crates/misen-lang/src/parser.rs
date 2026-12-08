@@ -439,6 +439,7 @@ impl Parser {
                     face: None,
                     look_at: None,
                     equips: Vec::new(),
+                    garments: Vec::new(),
                     tint: TintSpec::default(),
                     timeline: Vec::new(),
                 };
@@ -779,10 +780,27 @@ impl Parser {
                 });
                 Ok(())
             }
+            "wind" => {
+                self.reject_unknown_kwargs(&st.kw, &["dir", "speed", "gust"])?;
+                if let Some(d) = self.get_kw_vec3(&st.kw, "dir")? {
+                    stage.wind.dir = d;
+                }
+                if let Some(s) = self.get_kw_num(&st.kw, "speed")? {
+                    stage.wind.speed = s.clamp(0.0, 20.0);
+                } else if let Some((e, sp)) = st.pos.first() {
+                    stage.wind.speed = self.eval_num(e, *sp)?.clamp(0.0, 20.0);
+                } else if stage.wind.speed == 0.0 {
+                    stage.wind.speed = 2.0;
+                }
+                if let Some(g) = self.get_kw_num(&st.kw, "gust")? {
+                    stage.wind.gust = g.clamp(0.0, 1.5);
+                }
+                Ok(())
+            }
             other => Err(self.err(
                 st.span,
                 format!("unknown stage operator '{other}'"),
-                Some("valid stage ops: aspect, light, prop, box/wall"),
+                Some("valid stage ops: aspect, light, wind, prop, box/wall"),
             )),
         }
     }
@@ -833,6 +851,43 @@ impl Parser {
                     )
                 })?;
                 actor.look_at = Some(self.eval_target_ref(&target.0, target.1, Anchor::Head)?);
+                Ok(())
+            }
+            "wear" => {
+                self.reject_unknown_kwargs(&st.kw, &["grey", "stiffness", "length"])?;
+                let raw_kind = self
+                    .get_pos_str(&st.pos, 0)
+                    .or_else(|| self.get_pos_ident(&st.pos, 0))
+                    .ok_or_else(|| {
+                        self.err(
+                            st.span,
+                            "wear(...) requires a garment preset name: cloak, skirt, or ribbon",
+                            Some("example: | wear(\"cloak\", grey=0.72)"),
+                        )
+                    })?;
+                let kind = match raw_kind.as_str() {
+                    "cloak" | "cape" => GarmentKind::Cloak,
+                    "skirt" | "dress" => GarmentKind::Skirt,
+                    "ribbon" | "sash" => GarmentKind::Ribbon,
+                    other => {
+                        return Err(self.err(
+                            st.span,
+                            format!("unknown garment preset '{other}'"),
+                            Some("supported garments: cloak, skirt, ribbon"),
+                        ))
+                    }
+                };
+                let mut g = GarmentSpec::with_defaults(kind);
+                if let Some(v) = self.get_kw_num(&st.kw, "grey")? {
+                    g.grey = v.clamp(0.08, 0.98);
+                }
+                if let Some(v) = self.get_kw_num(&st.kw, "stiffness")? {
+                    g.stiffness = v.clamp(0.2, 4.0);
+                }
+                if let Some(v) = self.get_kw_num(&st.kw, "length")? {
+                    g.length = v.clamp(0.4, 1.5);
+                }
+                actor.garments.push(g);
                 Ok(())
             }
             "equip" => {

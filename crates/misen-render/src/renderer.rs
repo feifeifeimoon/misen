@@ -54,6 +54,9 @@ pub struct HeadlessRenderer {
     vertex_buf: wgpu::Buffer,
     index_buf: wgpu::Buffer,
     index_count: u32,
+    cloth_vertex_buf: Option<wgpu::Buffer>,
+    cloth_index_buf: Option<wgpu::Buffer>,
+    cloth_index_count: u32,
     uniform_buf: wgpu::Buffer,
     post_uniform_buf: wgpu::Buffer,
     bones_buf: wgpu::Buffer,
@@ -62,8 +65,10 @@ pub struct HeadlessRenderer {
     post_bind_group: wgpu::BindGroup,
 
     shadow_pipeline: wgpu::RenderPipeline,
+    cloth_shadow_pipeline: wgpu::RenderPipeline,
     backdrop_pipeline: wgpu::RenderPipeline,
     main_pipeline: wgpu::RenderPipeline,
+    cloth_main_pipeline: wgpu::RenderPipeline,
     post_pipeline: wgpu::RenderPipeline,
 
     shadow_view: wgpu::TextureView,
@@ -580,6 +585,38 @@ impl HeadlessRenderer {
             cache: None,
         });
 
+        let cloth_shadow_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("cloth-shadow-pipe"),
+                layout: Some(&shadow_pl),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_shadow"),
+                    buffers: std::slice::from_ref(&vertex_layout),
+                    compilation_options: Default::default(),
+                },
+                fragment: None,
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: 3,
+                        slope_scale: 2.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            });
+
         let mrt_targets = [
             Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba16Float,
@@ -640,7 +677,7 @@ impl HeadlessRenderer {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[vertex_layout],
+                buffers: std::slice::from_ref(&vertex_layout),
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -652,6 +689,42 @@ impl HeadlessRenderer {
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLES,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let cloth_main_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("cloth-mrt-pipe"),
+            layout: Some(&main_pl),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[vertex_layout],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &mrt_targets,
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -711,6 +784,9 @@ impl HeadlessRenderer {
             vertex_buf,
             index_buf,
             index_count: mesh.indices.len() as u32,
+            cloth_vertex_buf: None,
+            cloth_index_buf: None,
+            cloth_index_count: 0,
             uniform_buf,
             post_uniform_buf,
             bones_buf,
@@ -718,8 +794,10 @@ impl HeadlessRenderer {
             main_bind_group,
             post_bind_group,
             shadow_pipeline,
+            cloth_shadow_pipeline,
             backdrop_pipeline,
             main_pipeline,
+            cloth_main_pipeline,
             post_pipeline,
             shadow_view,
             depth_msaa_view,
@@ -735,6 +813,42 @@ impl HeadlessRenderer {
             clay_out_view,
             slots,
         })
+    }
+
+    /// Allocate dynamic GPU vertex & static index buffers for NeDO cloth rendering.
+    pub fn init_cloth_buffers(&mut self, num_vertices: usize, indices: &[u32]) {
+        if num_vertices == 0 || indices.is_empty() {
+            self.cloth_vertex_buf = None;
+            self.cloth_index_buf = None;
+            self.cloth_index_count = 0;
+            return;
+        }
+        let vb_size = (num_vertices * std::mem::size_of::<SkinnedVertex>()) as u64;
+        let vb = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cloth-vb"),
+            size: vb_size,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let ib = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("cloth-ib"),
+                contents: bytemuck::cast_slice(indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+        self.cloth_vertex_buf = Some(vb);
+        self.cloth_index_buf = Some(ib);
+        self.cloth_index_count = indices.len() as u32;
+    }
+
+    /// Upload current frame's simulated NeDO cloth vertices to GPU.
+    pub fn upload_cloth_vertices(&self, verts: &[SkinnedVertex]) {
+        if let Some(ref vb) = self.cloth_vertex_buf {
+            if !verts.is_empty() {
+                self.queue.write_buffer(vb, 0, bytemuck::cast_slice(verts));
+            }
+        }
     }
 
     /// Submit GPU shadow + 4x MSAA MRT + SSAO/Filmic post-process + copy into ping-pong slot.
@@ -855,6 +969,15 @@ impl HeadlessRenderer {
             rp.set_vertex_buffer(0, self.vertex_buf.slice(..));
             rp.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             rp.draw_indexed(0..self.index_count, 0, 0..1);
+
+            if let (Some(cvb), Some(cib)) = (&self.cloth_vertex_buf, &self.cloth_index_buf) {
+                if self.cloth_index_count > 0 {
+                    rp.set_pipeline(&self.cloth_shadow_pipeline);
+                    rp.set_vertex_buffer(0, cvb.slice(..));
+                    rp.set_index_buffer(cib.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.cloth_index_count, 0, 0..1);
+                }
+            }
         }
 
         // Pass 2: 4x MSAA Studio Cyclorama Backdrop + Skinned MRT with Hardware Resolve
@@ -913,6 +1036,17 @@ impl HeadlessRenderer {
             rp.set_vertex_buffer(0, self.vertex_buf.slice(..));
             rp.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             rp.draw_indexed(0..self.index_count, 0, 0..1);
+
+            // 2c. Double-sided NeDO dynamic cloth garments
+            if let (Some(cvb), Some(cib)) = (&self.cloth_vertex_buf, &self.cloth_index_buf) {
+                if self.cloth_index_count > 0 {
+                    rp.set_pipeline(&self.cloth_main_pipeline);
+                    rp.set_bind_group(0, &self.main_bind_group, &[]);
+                    rp.set_vertex_buffer(0, cvb.slice(..));
+                    rp.set_index_buffer(cib.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.cloth_index_count, 0, 0..1);
+                }
+            }
         }
 
         // Pass 3: Screen-Space Cavity AO + Filmic Studio Tone Mapping + Anti-Banding Dither

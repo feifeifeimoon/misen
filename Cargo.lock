@@ -735,6 +735,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "misen-cloth"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "misen-core",
+ "misen-rig",
+]
+
+[[package]]
 name = "misen-core"
 version = "0.1.0"
 dependencies = [
@@ -759,6 +768,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "misen-cloth",
  "misen-core",
  "misen-lang",
  "misen-rig",

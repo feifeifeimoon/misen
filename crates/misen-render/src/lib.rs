@@ -3,8 +3,9 @@ pub mod pose;
 pub mod renderer;
 pub mod video;
 
+use misen_cloth::{SceneClothSimulator, SolverSettings};
 use misen_core::{CameraMove, MisenError};
-use misen_rig::{SceneEvaluator, SceneMesh};
+use misen_rig::{SceneEvaluator, SceneMesh, SkinnedVertex};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -121,16 +122,33 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
     }
 
     let t_init = Instant::now();
-    let renderer = HeadlessRenderer::new(job.mesh, job.width, job.height, &ir.stage)?;
+    let mut renderer = HeadlessRenderer::new(job.mesh, job.width, job.height, &ir.stage)?;
     let cold_init_ms = t_init.elapsed().as_secs_f64() * 1000.0;
+
+    let has_cloth = ir.actors.iter().any(|a| !a.garments.is_empty());
+    let mut cloth_verts: Vec<SkinnedVertex> = Vec::new();
 
     // 1. Optional 3x3 storyboard contact sheet
     if let Some(ref sheet_path) = job.sheet_path {
         let ts = Instant::now();
+        let mut sheet_cloth = if has_cloth {
+            let sim = SceneClothSimulator::from_scene(ir, job.eval, SolverSettings::default());
+            if let Some(ref s) = sim {
+                renderer.init_cloth_buffers(s.total_vertices(), &s.build_indices());
+            }
+            sim
+        } else {
+            None
+        };
         let mut frames = Vec::with_capacity(9);
         for k in 0..9 {
             let t = ((k as f32 + 0.5) / 9.0) * duration;
             let fs = job.eval.eval_frame(t, aspect);
+            if let Some(ref mut sim) = sheet_cloth {
+                sim.step_to(job.eval, fs.world_t);
+                sim.build_vertices(&mut cloth_verts);
+                renderer.upload_cloth_vertices(&cloth_verts);
+            }
             let res = renderer.render_single_sync(
                 &fs.camera,
                 &fs.bone_palette,
@@ -194,6 +212,15 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
         }
 
         let tv = Instant::now();
+        let mut video_cloth = if has_cloth {
+            let sim = SceneClothSimulator::from_scene(ir, job.eval, SolverSettings::default());
+            if let Some(ref s) = sim {
+                renderer.init_cloth_buffers(s.total_vertices(), &s.build_indices());
+            }
+            sim
+        } else {
+            None
+        };
         let mut pose_buf = if need_pose {
             vec![0u8; (job.width * job.height * 4) as usize]
         } else {
@@ -247,6 +274,11 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
             for f in 0..num_frames {
                 let t_center = f as f32 / fps as f32;
                 let center_state = eval_smoothed(t_center);
+                if let Some(ref mut sim) = video_cloth {
+                    sim.step_to(job.eval, center_state.world_t);
+                    sim.build_vertices(&mut cloth_verts);
+                    renderer.upload_cloth_vertices(&cloth_verts);
+                }
                 clay_acc.fill(0);
                 let mut depth_out = Vec::new();
                 let mut normal_out = Vec::new();
@@ -315,6 +347,11 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
         } else {
             // Fast ping-pong dual-buffered path (1 sample/frame)
             let mut prev_state = eval_smoothed(0.0);
+            if let Some(ref mut sim) = video_cloth {
+                sim.step_to(job.eval, prev_state.world_t);
+                sim.build_vertices(&mut cloth_verts);
+                renderer.upload_cloth_vertices(&cloth_verts);
+            }
             renderer.submit_frame(
                 0,
                 &prev_state.camera,
@@ -331,6 +368,11 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
                 let next_slot = f & 1;
                 let next_t = f as f32 / fps as f32;
                 let next_state = eval_smoothed(next_t);
+                if let Some(ref mut sim) = video_cloth {
+                    sim.step_to(job.eval, next_state.world_t);
+                    sim.build_vertices(&mut cloth_verts);
+                    renderer.upload_cloth_vertices(&cloth_verts);
+                }
 
                 renderer.submit_frame(
                     next_slot,
