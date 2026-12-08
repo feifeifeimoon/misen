@@ -88,9 +88,9 @@ jobs:
         run: |
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" dist/
-          cp LICENSE-MIT LICENSE-APACHE README.md dist/
+          cp LICENSE-MIT LICENSE-APACHE README.md crates/misen-cloth/assets/NOTICE-NeDO.txt dist/
           ARCHIVE="misen-${{ steps.meta.outputs.tag }}-${{ matrix.asset_suffix }}.tar.gz"
-          tar -czf "${ARCHIVE}" -C dist "${{ matrix.exe }}" LICENSE-MIT LICENSE-APACHE README.md
+          tar -czf "${ARCHIVE}" -C dist "${{ matrix.exe }}" LICENSE-MIT LICENSE-APACHE README.md NOTICE-NeDO.txt
           ls -lh "${ARCHIVE}"
 
       - name: Package archive (Windows)
@@ -99,7 +99,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\${{ matrix.exe }}" dist\
-          Copy-Item LICENSE-MIT, LICENSE-APACHE, README.md dist\
+          Copy-Item LICENSE-MIT, LICENSE-APACHE, README.md, crates\misen-cloth\assets\NOTICE-NeDO.txt dist\
           $archive = "misen-${{ steps.meta.outputs.tag }}-${{ matrix.asset_suffix }}.zip"
           Compress-Archive -Path "dist\*" -DestinationPath $archive -Force
           Get-Item $archive | Select-Object Name, Length

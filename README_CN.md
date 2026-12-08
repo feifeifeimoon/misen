@@ -37,7 +37,7 @@ Misen 的名字来自电影术语 *mise-en-scène*（场面调度）。
 
 在做 AI 视频生成或重绘（如可灵、即梦、Wan、ComfyUI）时，如果想精准控制人物动作和运镜，通常需要用 Blender 搭场景、写脚本来导出参考视频——环境动辄上 GB，对 AI Agent 也很难用。
 
-**Misen** 用一个 8.4 MB 的纯 Rust 命令行工具替代这套重型流程。无论是人还是大模型，只需写十几行 **`.misen`** 脚本，就能排好背景、角色动作与多机位镜头：
+**Misen** 用一个 8.7 MB 的纯 Rust 命令行工具替代这套重型流程。无论是人还是大模型，只需写十几行 **`.misen`** 脚本，就能排好背景、角色动作与多机位镜头：
 
 ```misen
 # 1. 设置影棚背景墙、布光与可选风场
@@ -278,4 +278,4 @@ misen/
 
 - **代码**：采用 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 双协议开源，可任选其一。
 - **内置 3D 资产**：[CC0-1.0](examples/assets/LICENSE-CC0-Quaternius.txt)（衍生自 Quaternius Universal Animation Library）。
-- **内置 NeDO 布料权重**：[Apache-2.0](crates/misen-cloth/assets/NOTICE-NeDO.txt)（衍生自大连理工大学与 NVIDIA 联合发布的 [Neural Deformable Optimizer](https://zhoujingyu.com/nedo/)）。
+- **神经布料求解器与权重**：[Apache-2.0](crates/misen-cloth/assets/NOTICE-NeDO.txt)。`crates/misen-cloth` 是独立的纯 Rust 推理实现，内置权重由大连理工大学与 NVIDIA 开源的 [Neural Deformable Optimizer (NeDO)](https://zhoujingyu.com/nedo/)（[GitHub](https://github.com/zhojyu/nedo)）转换而来。

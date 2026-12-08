@@ -1,6 +1,6 @@
 {
   "name": "misen-3d",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-install launcher for Misen — pure-Rust headless 3D clay previz & multi-pass AI video control engine (clay/depth/normal/pose).",
   "license": "MIT OR Apache-2.0",
   "repository": {

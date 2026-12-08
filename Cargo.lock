@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "misen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "misen-core",
@@ -729,14 +729,14 @@ dependencies = [
 
 [[package]]
 name = "misen-assets"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "misen-cloth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "misen-core",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "misen-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "glam",
@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "misen-lang"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "misen-core",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "misen-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "misen-rig"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "glam",

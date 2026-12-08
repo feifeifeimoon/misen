@@ -276,4 +276,4 @@ misen/
 
 - **Code**: Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 - **Bundled 3D Assets**: [CC0-1.0](examples/assets/LICENSE-CC0-Quaternius.txt) (derived from Quaternius Universal Animation Library).
-- **Bundled NeDO Cloth Weights**: [Apache-2.0](crates/misen-cloth/assets/NOTICE-NeDO.txt) (derived from [Neural Deformable Optimizer](https://zhoujingyu.com/nedo/) by Dalian University of Technology & NVIDIA).
+- **Neural Cloth Solver & Weights**: [Apache-2.0](crates/misen-cloth/assets/NOTICE-NeDO.txt). `crates/misen-cloth` is an independent pure-Rust inference implementation using FP16 weights converted from [Neural Deformable Optimizer (NeDO)](https://zhoujingyu.com/nedo/) ([GitHub](https://github.com/zhojyu/nedo)) by Dalian University of Technology & NVIDIA.
