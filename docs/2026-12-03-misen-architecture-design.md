@@ -74,7 +74,7 @@
 
 ### 3.1 `Misen-Pipe` 声明式影视管道语言（V1 规范摘要）
 
-> 完整词法、影视原语、校验规则与范例见独立权威规范：[`dsl-spec.md`](../misen/skills/misen/references/dsl-spec.md) · 约束解码文法见 [`misen_pipe.gbnf`](../misen/grammar/misen_pipe.gbnf)。
+> 完整词法、影视原语、校验规则与范例见独立权威规范：[`dsl-spec.md`](../skills/misen/references/dsl-spec.md) · 约束解码文法见 [`misen_pipe.gbnf`](../grammar/misen_pipe.gbnf)。
 
 设计原则：**面向镜头语言与调度语义，零四元数、零矩阵、强确定性、行号级精准报错。**
 
@@ -264,7 +264,7 @@ pub trait MotionProvider: Send + Sync {
 
 ## 5. Rust 开源最佳实践目录规划
 
-项目遵循现代 Rust Virtual Workspace 规范（参考 `uv` / `ruff` / `typst` / `forma`），当前先在 `ideas/misen/` 孵化，设计上可直接整体抽离为独立 GitHub 仓库 `misen`：
+项目遵循现代 Rust Virtual Workspace 规范（参考 `uv` / `ruff` / `typst` / `forma`），以独立 GitHub 仓库 `misen` 组织目录结构：
 
 ```text
 misen/                                   # Virtual Workspace 根目录 (MIT OR Apache-2.0)
