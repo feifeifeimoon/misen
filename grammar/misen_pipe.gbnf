@@ -1,14 +1,14 @@
 # Formal GBNF (llama.cpp / XGrammar / vLLM) Constrained-Decoding Grammar for Misen-Pipe v1.0
 # Guarantees 0% syntax errors under grammar-constrained LLM generation.
 
-root       ::= ws (stmt (nl stmt)*)? ws
+root       ::= (ws nl)* ws (stmt (nl stmt)*)? ws (nl ws)*
 stmt       ::= ident ws "=" ws expr | expr
-expr       ::= add-expr (ws "|" ws pipe-call)*
+expr       ::= range-expr ((ws | nl) "|" ws pipe-call)*
 pipe-call  ::= pipe-op "(" ws arg-list? ws ")"
 
+range-expr ::= add-expr (".." add-expr (".." add-expr)?)?
 add-expr   ::= mul-expr (ws ("+" | "-") ws mul-expr)*
-mul-expr   ::= range-expr (ws ("*" | "/") ws range-expr)*
-range-expr ::= unary-expr (".." unary-expr (".." unary-expr)?)?
+mul-expr   ::= unary-expr (ws ("*" | "/") ws unary-expr)*
 unary-expr ::= ("+" | "-") ws unary-expr | atom
 
 atom       ::= call
@@ -31,7 +31,6 @@ anchor-ref     ::= ident "." ("head" | "chest" | "pelvis" | "hand_r" | "hand_l" 
 
 func-name  ::= "cyclorama" | "void" | "mannequin" | "actor" | "cam"
              | "distance" | "framing"
-             | pipe-op
 
 pipe-op    ::= "aspect" | "light" | "wind" | "prop" | "box" | "wall"
              | "place" | "face" | "look_at" | "wear" | "equip" | "tint"
@@ -48,25 +47,26 @@ enum-kw    ::= "studio" | "rembrandt" | "rim_noir" | "overhead"
              | "keep_xz" | "in_place" | "reset" | "auto"
              | "relaxed" | "dance" | "fist" | "sword_finger" | "open"
              | "cloak" | "cape" | "skirt" | "dress" | "ribbon" | "sash"
+             | "crimson" | "red" | "scarlet" | "vermilion" | "rose" | "coral" | "teal" | "cyan" | "indigo" | "navy" | "cobalt" | "blue" | "emerald" | "jade" | "green" | "gold" | "ochre" | "yellow" | "amber" | "orange" | "plum" | "violet" | "purple" | "ivory" | "cream" | "charcoal" | "ink" | "black" | "silver" | "white"
              | "ews" | "extreme_wide" | "ws" | "wide" | "mls" | "cowboy"
              | "ms" | "medium" | "mcu" | "medium_cu" | "cu" | "close_up" | "ecu" | "extreme_cu"
              | "eye" | "low" | "high" | "birds_eye"
              | "center" | "thirds_left" | "thirds_right"
              | "smooth" | "linear" | "in" | "out" | "in_out"
 
-kw-name    ::= "grey" | "shadow" | "preset" | "yaw" | "pitch" | "soft" | "fill"
+kw-name    ::= "grey" | "color" | "shadow" | "preset" | "yaw" | "pitch" | "soft" | "fill"
              | "dir" | "gust" | "stiffness" | "length"
              | "at" | "size" | "scale" | "on" | "front_of" | "behind" | "left_of" | "right_of"
              | "dist" | "hand" | "grip" | "offset" | "rot" | "body" | "joint" | "prop"
              | "dur" | "t" | "blend" | "speed" | "root" | "loop" | "clip_in" | "clip_out" | "mirror" | "hand_pose"
              | "facing" | "ease"
-             | "lens" | "dutch" | "roll" | "amp" | "freq"
+             | "lens" | "dutch" | "roll" | "shake" | "amp" | "freq"
              | "shot" | "side" | "angle" | "rule" | "look" | "lag" | "r" | "h"
              | "from" | "to" | "lateral" | "over"
 
 bool-lit   ::= "true" | "false"
 ident      ::= [a-zA-Z_] [a-zA-Z0-9_]*
-number     ::= "-"? ([0-9]+ ("." [0-9]+)? | "." [0-9]+)
+number     ::= "-"? [0-9]+ ("." [0-9]+)?
 string     ::= "\"" [^"\\\n]* "\"" | "'" [^'\\\n]* "'"
 nl         ::= ([ \t]* ("#" [^\n]*)? ("\r"? "\n" | ";"))+ [ \t]*
 ws         ::= [ \t]*

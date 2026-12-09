@@ -3,7 +3,7 @@
 
 use glam::Vec3;
 use misen_core::WindSpec;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ClothMaterial {
@@ -105,9 +105,9 @@ impl ClothGeometry {
             .map(|a| (a * material.density).max(1e-5))
             .collect();
 
-        // Build unique edges & interior dihedral hinges
+        // Build unique edges & interior dihedral hinges deterministically
         type IncidentList = Vec<(u32, u32, u32)>;
-        let mut edge_faces: HashMap<(u32, u32), IncidentList> = HashMap::new();
+        let mut edge_faces: BTreeMap<(u32, u32), IncidentList> = BTreeMap::new();
         for &[i, j, k] in &faces {
             for (a, b, opp) in [(i, j, k), (j, k, i), (k, i, j)] {
                 let key = if a < b { (a, b) } else { (b, a) };

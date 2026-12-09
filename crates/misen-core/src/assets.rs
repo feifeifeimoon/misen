@@ -55,10 +55,15 @@ impl AssetRegistry {
                     id: rest.to_string(),
                 });
             }
+            return Err(MisenError::MissingAsset {
+                kind: kind_label(kind),
+                id: id_or_uri.to_string(),
+                suggestion: suggest_similar(kind, rest),
+            });
         }
         if let Some(rest) = base_ref.strip_prefix("file://") {
             let p = self.resolve_local_path(rest);
-            if p.exists() {
+            if p.is_file() {
                 return Ok(ResolvedAsset::LocalFile { kind, path: p });
             }
             return Err(MisenError::MissingAsset {
@@ -75,18 +80,18 @@ impl AssetRegistry {
         }
         // Check local relative/absolute path and cache dir
         let local = self.resolve_local_path(base_ref);
-        if local.exists() {
+        if local.is_file() {
             return Ok(ResolvedAsset::LocalFile { kind, path: local });
         }
         let cached = self.cache_dir.join(base_ref);
-        if cached.exists() {
+        if cached.is_file() {
             return Ok(ResolvedAsset::LocalFile { kind, path: cached });
         }
 
         Err(MisenError::MissingAsset {
             kind: kind_label(kind),
             id: id_or_uri.to_string(),
-            suggestion: suggest_similar(kind, id_or_uri),
+            suggestion: suggest_similar(kind, base_ref),
         })
     }
 }
@@ -125,22 +130,17 @@ pub fn suggest_similar(kind: AssetKind, input: &str) -> Option<String> {
 fn levenshtein(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
-    let mut dp = vec![vec![0usize; b.len() + 1]; a.len() + 1];
-    for (i, row) in dp.iter_mut().enumerate() {
-        row[0] = i;
-    }
-    for (j, cell) in dp[0].iter_mut().enumerate() {
-        *cell = j;
-    }
-    for i in 1..=a.len() {
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            dp[i][j] = (dp[i - 1][j] + 1)
-                .min(dp[i][j - 1] + 1)
-                .min(dp[i - 1][j - 1] + cost);
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0usize; b.len() + 1];
+    for (i, &ca) in a.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            cur[j + 1] = (prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + cost);
         }
+        std::mem::swap(&mut prev, &mut cur);
     }
-    dp[a.len()][b.len()]
+    prev[b.len()]
 }
 
 #[cfg(test)]

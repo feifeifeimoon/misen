@@ -29,23 +29,11 @@ pub fn find_ffmpeg(explicit: Option<&Path>) -> Option<PathBuf> {
     }
     candidates.push(PathBuf::from("ffmpeg"));
 
-    // Also probe local node ffmpeg-static if present on developer machine
-    if let Ok(cwd) = std::env::current_dir() {
-        for anc in cwd.ancestors().take(5) {
-            let p = anc.join(
-                "ideas/rog-snow/demos/threejs-showcase/node_modules/ffmpeg-static/ffmpeg.exe",
-            );
-            if p.exists() {
-                candidates.push(p);
-            }
-        }
-    }
-
     candidates.into_iter().find(|cand| has_libx264(cand))
 }
 
 pub struct VideoPipe {
-    child: Child,
+    child: Option<Child>,
     stdin: Option<ChildStdin>,
     pub path: PathBuf,
 }
@@ -98,7 +86,7 @@ impl VideoPipe {
 
         let stdin = child.stdin.take();
         Ok(Self {
-            child,
+            child: Some(child),
             stdin,
             path: out_path.to_path_buf(),
         })
@@ -116,8 +104,10 @@ impl VideoPipe {
 
     pub fn finish(mut self) -> Result<(), MisenError> {
         drop(self.stdin.take());
-        let out = self
-            .child
+        let Some(child) = self.child.take() else {
+            return Ok(());
+        };
+        let out = child
             .wait_with_output()
             .map_err(|e| MisenError::Render(format!("wait ffmpeg: {e}")))?;
         if !out.status.success() {
@@ -128,5 +118,15 @@ impl VideoPipe {
             )));
         }
         Ok(())
+    }
+}
+
+impl Drop for VideoPipe {
+    fn drop(&mut self) {
+        drop(self.stdin.take());
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }

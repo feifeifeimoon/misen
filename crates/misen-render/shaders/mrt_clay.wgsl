@@ -2,7 +2,6 @@ struct Uniforms {
     view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
     view: mat4x4<f32>,
-    inv_view_proj: mat4x4<f32>,
     light_view_proj: mat4x4<f32>,
     // xyz = camera world pos, w = has_architecture (1.0 when stage boxes/props present, 0.0 pure cyclorama)
     cam_pos: vec4<f32>,
@@ -105,7 +104,7 @@ fn studio_backdrop_palette(mode: f32, grey_scale: f32) -> vec3<f32> {
 }
 
 // Exact shared cyclorama backdrop wall function used by BOTH fs_backdrop and distant floor -> ZERO horizon seam!
-fn eval_studio_cove(ndc: vec2<f32>, _ray: vec3<f32>, mode: f32, bg_srgb: f32) -> vec3<f32> {
+fn eval_studio_cove(ndc: vec2<f32>, mode: f32, bg_srgb: f32) -> vec3<f32> {
     if (mode < 0.5) {
         return vec3<f32>(pow(bg_srgb, 2.2));
     }
@@ -126,10 +125,7 @@ fn eval_studio_cove(ndc: vec2<f32>, _ray: vec3<f32>, mode: f32, bg_srgb: f32) ->
 
 @fragment
 fn fs_backdrop(in: BackdropOut) -> MrtOut {
-    let far_h = u.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
-    let far_w = far_h.xyz / far_h.w;
-    let ray = normalize(far_w - u.cam_pos.xyz);
-    let bg_lin = eval_studio_cove(in.ndc, ray, u.mood_params.w, u.stage_params.x);
+    let bg_lin = eval_studio_cove(in.ndc, u.mood_params.w, u.stage_params.x);
 
     var out: MrtOut;
     out.clay = vec4<f32>(bg_lin, 0.0);
@@ -213,7 +209,7 @@ fn sample_shadow_softbox(world_pos: vec3<f32>, world_n: vec3<f32>, frag_xy: vec2
     var sum = 0.0;
     for (var i = 0; i < 16; i = i + 1) {
         let off = (rot * POISSON_16[i]) * radius;
-        sum = sum + textureSampleCompare(shadow_tex, shadow_sampler, uv + off, ndc.z - 0.0014);
+        sum = sum + textureSampleCompareLevel(shadow_tex, shadow_sampler, uv + off, ndc.z - 0.0014);
     }
     return sum / 16.0;
 }
@@ -258,6 +254,19 @@ fn ggx_specular(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, roughness: f32, f0: f3
     return (d * g * fresnel) / max(4.0 * ndv * ndl, 1e-4);
 }
 
+// Estevez & Kulla (2017) Charlie microfacet sheen BRDF for woven fabric grazing highlights
+fn charlie_sheen(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, roughness: f32) -> f32 {
+    let h = normalize(v + l);
+    let ndh = clamp(dot(n, h), 0.0, 1.0);
+    let ndv = max(dot(n, v), 0.001);
+    let ndl = max(dot(n, l), 0.001);
+    let inv_r = 1.0 / max(roughness * roughness, 0.08);
+    let sin2h = max(1.0 - ndh * ndh, 0.001);
+    let d = (2.0 + inv_r) * pow(sin2h, inv_r * 0.5) / 6.2831853;
+    let vis = 1.0 / (4.0 * (ndl + ndv - ndl * ndv));
+    return clamp(d * vis, 0.0, 2.2);
+}
+
 // Analytic overhead photography softbox specular reflection for porcelain/architectural polish
 fn studio_softbox_ibl(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32) -> vec3<f32> {
     let r = reflect(-v, n);
@@ -288,10 +297,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) is_front: bool) -> MrtOut {
     let mode = u.mood_params.w;
 
     let shadow = sample_shadow_softbox(in.world_pos, n, in.clip_pos.xy);
-    let clip_p = u.view_proj * vec4<f32>(in.world_pos, 1.0);
-    let ndc = clip_p.xy / max(clip_p.w, 1e-4);
-    let ray = normalize(in.world_pos - u.cam_pos.xyz);
-    let backdrop_match = eval_studio_cove(ndc, ray, mode, bg_srgb);
+    let ndc = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
+    let backdrop_match = eval_studio_cove(ndc, mode, bg_srgb);
 
     var shaded: vec3<f32>;
     var out_ssao_depth = in.view_depth;
@@ -339,7 +346,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) is_front: bool) -> MrtOut {
         let is_cloth = in.mat_id == 5u;
         let is_metal = in.mat_id == 2u;
         let is_arch_box = in.mat_id == 6u;
-        let wrap = select(0.14 + 0.14 * soft, 0.28 + 0.18 * soft, is_cloth);
+        let wrap = select(0.14 + 0.14 * soft, 0.16 + 0.10 * soft, is_cloth);
         let ndl_raw = dot(n, l);
         let ndl_wrap = clamp((ndl_raw + wrap) / (1.0 + wrap), 0.0, 1.0);
         let ndl = max(ndl_raw, 0.0);
@@ -356,24 +363,35 @@ fn fs_main(in: VsOut, @builtin(front_facing) is_front: bool) -> MrtOut {
 
         let ndv = max(dot(n, v), 0.0);
         let rim_back = clamp(dot(n, normalize(vec3<f32>(-l.x, 0.42, -l.z))) * 0.5 + 0.55, 0.28, 1.0);
-        let rim_pow = select(2.75, 2.25, is_cloth);
-        let rim_mul = select(select(1.0, 0.55, is_arch_box), 1.30, is_cloth);
+        let rim_pow = select(2.75, 2.35, is_cloth);
+        let rim_mul = select(select(1.0, 0.55, is_arch_box), 0.90, is_cloth);
         let rim = pow(1.0 - ndv, rim_pow) * rim_str * rim_mul * (0.55 + 0.45 * max(n.y * 0.5 + 0.5, 0.22)) * rim_back;
 
         // Dual-lobe sculpted porcelain sheen (matte plaster base + delicate satin glaze catchlight)
-        let rough = select(select(select(0.44, 0.56, is_arch_box), 0.22, is_metal), 0.76, is_cloth);
-        let f0 = select(select(select(0.036, 0.025, is_arch_box), 0.22, is_metal), 0.022, is_cloth);
-        let spec_scale = select(select(select(0.58, 0.34, is_arch_box), 1.25, is_metal), 0.22, is_cloth);
+        let rough = select(select(select(0.44, 0.56, is_arch_box), 0.22, is_metal), 0.80, is_cloth);
+        let f0 = select(select(select(0.036, 0.025, is_arch_box), 0.22, is_metal), 0.018, is_cloth);
+        let spec_scale = select(select(select(0.58, 0.34, is_arch_box), 1.25, is_metal), 0.14, is_cloth);
         let spec_broad = ggx_specular(n, v, l, rough, f0) * ndl * spec_scale * shadow_term;
         let spec_glaze = select(ggx_specular(n, v, l, 0.16, 0.022) * ndl * 0.22 * shadow_term, 0.0, is_cloth || is_arch_box);
-        let softbox_env = studio_softbox_ibl(n, v, l, rough) * select(0.28, 0.12, is_cloth || is_arch_box);
+        let softbox_env = studio_softbox_ibl(n, v, l, rough) * select(select(0.28, 0.12, is_arch_box), 0.045, is_cloth);
 
         // Ground-contact gradient at base of architectural blocks & feet
         let ground_ao = clamp(0.72 + 0.28 * smoothstep(0.0, 0.60, in.world_pos.y), 0.72, 1.0);
         let albedo = pow(in.color, vec3<f32>(2.2));
-        shaded = albedo * (key_light + (sky_fill + card_fill + floor_bounce) * ground_ao)
-               + vec3<f32>(1.01, 1.00, 0.99) * (rim + spec_broad + spec_glaze)
-               + softbox_env;
+        if (is_cloth) {
+            let side_shade = select(0.84, 1.0, is_front);
+            let sheen_tint = mix(albedo, vec3<f32>(1.0, 0.99, 0.98), 0.30);
+            let sheen = charlie_sheen(n, v, l, 0.52) * ndl_wrap * key_str * shadow_term * 0.52;
+            let cloth_diffuse = albedo * side_shade * (key_light + (sky_fill * 0.82 + card_fill + floor_bounce) * ground_ao);
+            shaded = cloth_diffuse
+                   + sheen_tint * (sheen + rim)
+                   + vec3<f32>(1.01, 1.00, 0.99) * spec_broad
+                   + softbox_env;
+        } else {
+            shaded = albedo * (key_light + (sky_fill + card_fill + floor_bounce) * ground_ao)
+                   + vec3<f32>(1.01, 1.00, 0.99) * (rim + spec_broad + spec_glaze)
+                   + softbox_env;
+        }
 
         // Smooth atmospheric depth haze on architectural stages (creates instant cinematic corridor depth!)
         if (has_arch && mode >= 0.5) {

@@ -184,13 +184,33 @@ pub fn compose_grid(
         let ox = gap + c * (tile_w + gap);
         let oy = gap + r * (tile_h + gap);
 
+        // Smooth bilinear downsampling for crisp, alias-free contact sheet thumbnails
+        let scale_x = src_w as f32 / tile_w as f32;
+        let scale_y = src_h as f32 / tile_h as f32;
+        let max_sx = (src_w.saturating_sub(1)) as usize;
+        let max_sy = (src_h.saturating_sub(1)) as usize;
         for ty in 0..tile_h {
-            let sy = (ty as f32 / tile_h as f32 * src_h as f32).min((src_h - 1) as f32) as u32;
+            let fy = ((ty as f32 + 0.5) * scale_y - 0.5).clamp(0.0, max_sy as f32);
+            let y0 = fy.floor() as usize;
+            let y1 = (y0 + 1).min(max_sy);
+            let wy = fy - y0 as f32;
             for tx in 0..tile_w {
-                let sx = (tx as f32 / tile_w as f32 * src_w as f32).min((src_w - 1) as f32) as u32;
-                let s_idx = ((sy * src_w + sx) * 4) as usize;
+                let fx = ((tx as f32 + 0.5) * scale_x - 0.5).clamp(0.0, max_sx as f32);
+                let x0 = fx.floor() as usize;
+                let x1 = (x0 + 1).min(max_sx);
+                let wx = fx - x0 as f32;
+
+                let i00 = (y0 * src_w as usize + x0) * 4;
+                let i10 = (y0 * src_w as usize + x1) * 4;
+                let i01 = (y1 * src_w as usize + x0) * 4;
+                let i11 = (y1 * src_w as usize + x1) * 4;
                 let d_idx = (((oy + ty) * out_w + (ox + tx)) * 4) as usize;
-                out[d_idx..d_idx + 4].copy_from_slice(&frame[s_idx..s_idx + 4]);
+                for ch in 0..3 {
+                    let top = frame[i00 + ch] as f32 * (1.0 - wx) + frame[i10 + ch] as f32 * wx;
+                    let bot = frame[i01 + ch] as f32 * (1.0 - wx) + frame[i11 + ch] as f32 * wx;
+                    out[d_idx + ch] = (top * (1.0 - wy) + bot * wy).round().clamp(0.0, 255.0) as u8;
+                }
+                out[d_idx + 3] = 255;
             }
         }
     }

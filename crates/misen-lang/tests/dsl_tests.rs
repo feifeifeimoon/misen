@@ -116,3 +116,41 @@ shot1 = cam(lens=58) | frame(hero, shot=ws) | cut(dur=2.0)
     assert!((ir.actors[0].garments[0].grey - 0.68).abs() < 1e-4);
     assert_eq!(ir.actors[0].garments[1].kind, GarmentKind::Skirt);
 }
+
+#[test]
+fn parses_garment_rgb_colors() {
+    let src = r##"
+stage = cyclorama(grey=0.28)
+hero  = mannequin("female")
+      | wear("skirt", color="#c83e4d")
+      | wear("cloak", color=teal)
+      | wear("ribbon", color=(0.78, 0.58, 0.20))
+      | act("baduanjin", dur=2.0)
+shot1 = cam(lens=58) | frame(hero, shot=ws) | cut(dur=2.0)
+"##;
+    let ir = parse_misen(src).expect("garment colors should parse cleanly");
+    let g0 = ir.actors[0].garments[0].resolved_color();
+    let g1 = ir.actors[0].garments[1].resolved_color();
+    let g2 = ir.actors[0].garments[2].resolved_color();
+    assert!((g0[0] - 200.0 / 255.0).abs() < 1e-3);
+    assert!((g0[1] - 62.0 / 255.0).abs() < 1e-3);
+    assert!((g0[2] - 77.0 / 255.0).abs() < 1e-3);
+    assert!(g1[2] > g1[0], "teal should have more blue than red");
+    assert!((g2[0] - 0.78).abs() < 1e-4);
+
+    // Non-ASCII 3-byte color must return clean syntax error, never panic
+    let bad_utf8 = r#"
+hero  = mannequin("female") | wear("cloak", color="红") | act("baduanjin", dur=1.0)
+shot1 = cam() | frame(hero, shot=ws) | cut(dur=1.0)
+"#;
+    assert!(parse_misen(bad_utf8).is_err());
+
+    // act(..., t=auto) and arithmetic inside ranges (0..a*2) must parse cleanly
+    let expr_src = r#"
+a = 30
+hero  = mannequin("female") | act("baduanjin", dur=2.0, t=auto)
+shot1 = cam(lens=50) | orbit(hero, r=4.0, yaw=0..a*2) | cut(dur=2.0)
+"#;
+    let ir2 = parse_misen(expr_src).expect("t=auto and arithmetic in ranges should parse");
+    assert_eq!(ir2.shots.len(), 1);
+}

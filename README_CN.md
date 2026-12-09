@@ -214,9 +214,9 @@ Misen 内置了 Agent Skill（[`skills/misen/SKILL.md`](skills/misen/SKILL.md)�
 ### 语法与内置资产速览
 
 - **人偶**（内置 CC0-1.0）：`male`（53 骨男性白模）、`female`（53 骨纤细女性白模）、`capsule`（24 骨胶囊人偶），也支持通过 `file://` 加载本地带骨骼 `.glb`。
-- **动作**：内置 12 段常用动作（`Idle_Loop`、`Walk_Loop`、`Jog_Fwd_Loop`、`Sprint_Loop`、`Jump_Start`、`Jump_Loop`、`Jump_Land`、`Roll_RM`、`Sword_Idle`、`Sword_Attack`、`Sword_Attack_RM`、`Crouch_Idle_Loop`）、24 秒 `baduanjin` 与武术基础动作，也支持通过 `file://` 导入本地 `.bvh`。
+- **动作**：内置 12 段常用动作（`Idle_Loop`、`Walk_Loop`、`Jog_Fwd_Loop`、`Crouch_Idle_Loop`、`Jump_Start`、`Roll_RM`、`Punch_Jab`、`Punch_Cross`、`Hit_Chest`、`Sword_Idle`、`Sword_Attack`、`Sword_Attack_RM`）、24 秒 `baduanjin` 与武术基础动作，也支持通过 `file://` 导入本地 `.bvh`。
 - **手型预设**：`act(..., hand_pose=relaxed | dance | fist | sword_finger | open)`。
-- **布料与风场（NeDO）**：角色支持 `wear("cloak" | "skirt" | "ribbon", grey=0.72, stiffness=1.0, length=1.0)`，舞台支持 `wind(dir=(1,0,0.3), speed=2.0, gust=0.4)`。
+- **布料与风场（NeDO）**：角色支持 `wear("cloak" | "skirt" | "ribbon", grey=0.72, color="#c83e4d"|crimson|teal|(r,g,b), stiffness=1.0, length=1.0)`，舞台支持 `wind(dir=(1,0,0.25), speed=2.0, gust=0.35)`。
 - **镜头与剪辑**：`frame`（常用景别 `ews`/`ws`/`mls`/`ms`/`mcu`/`cu`/`ecu` + 三分法构图）、`static`、`track`/`follow`、`orbit`、`push`/`dolly`、`truck`、`crane`/`jib`、`pan`、`tilt`、`ots`、`dolly_zoom`、`whip`、`handheld`、`speed(a..b..c)`、`cut`、`fade_in`、`fade_out`。
 - **站位、朝向与简易搭景**：`place(front_of=hero, dist=3.0)`、`face(hero)`、`look_at(hero)`、`equip("sword", hand=right, grip=one_hand|two_hand)`、`box(...)` / `wall(...)`。
 

@@ -212,9 +212,9 @@ All 6 examples in [`examples/`](examples/) run out of the box (e.g. `misen rende
 ### DSL & Built-in Assets
 
 - **Mannequins** (bundled CC0-1.0): `male` (53-bone male), `female` (53-bone slender female), `capsule` (24-bone procedural), or any local rigged `.glb` via `file://`.
-- **Motions**: 12 built-in 53-bone clips (`Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, `Jump_Start`, `Jump_Loop`, `Jump_Land`, `Roll_RM`, `Sword_Idle`, `Sword_Attack`, `Sword_Attack_RM`, `Crouch_Idle_Loop`), a 24s `baduanjin` routine, martial basics, and any local `.bvh` via `file://`.
+- **Motions**: 12 built-in 53-bone clips (`Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Crouch_Idle_Loop`, `Jump_Start`, `Roll_RM`, `Punch_Jab`, `Punch_Cross`, `Hit_Chest`, `Sword_Idle`, `Sword_Attack`, `Sword_Attack_RM`), a 24s `baduanjin` routine, martial basics, and any local `.bvh` via `file://`.
 - **Hand Poses**: `act(..., hand_pose=relaxed | dance | fist | sword_finger | open)`.
-- **Cloth & Wind (NeDO)**: `wear("cloak" | "skirt" | "ribbon", grey=0.72, stiffness=1.0, length=1.0)` on actors, `wind(dir=(1,0,0.3), speed=2.0, gust=0.4)` on `stage`.
+- **Cloth & Wind (NeDO)**: `wear("cloak" | "skirt" | "ribbon", grey=0.72, color="#c83e4d"|crimson|teal|(r,g,b), stiffness=1.0, length=1.0)` on actors, `wind(dir=(1,0,0.25), speed=2.0, gust=0.35)` on `stage`.
 - **Camera & Editing**: `frame` (standard shot sizes `ews`/`ws`/`mls`/`ms`/`mcu`/`cu`/`ecu` + rule of thirds), `static`, `track`/`follow`, `orbit`, `push`/`dolly`, `truck`, `crane`/`jib`, `pan`, `tilt`, `ots`, `dolly_zoom`, `whip`, `handheld`, `speed(a..b..c)`, `cut`, `fade_in`, `fade_out`.
 - **Staging & Simple Sets**: `place(front_of=hero, dist=3.0)`, `face(hero)`, `look_at(hero)`, `equip("sword", hand=right, grip=one_hand|two_hand)`, `box(...)` / `wall(...)`.
 

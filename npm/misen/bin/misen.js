@@ -98,10 +98,18 @@ function extractArchive(archivePath, destDir) {
   const args = isZip
     ? ["-xf", archivePath, "-C", destDir]
     : ["-xzf", archivePath, "-C", destDir];
-  const res = spawnSync("tar", args, { stdio: "pipe" });
-  if (res.status !== 0) {
-    const detail = (res.stderr || res.stdout || "").toString("utf8").trim();
-    throw new Error(`Failed to extract ${path.basename(archivePath)} via tar: ${detail}`);
+  // On Windows, prefer System32's bsdtar (handles .zip natively even when Git/MSYS2 GNU tar is earlier in PATH)
+  let tarBin = "tar";
+  if (process.platform === "win32" && isZip) {
+    const sysTar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    if (fs.existsSync(sysTar)) {
+      tarBin = sysTar;
+    }
+  }
+  const res = spawnSync(tarBin, args, { stdio: "pipe" });
+  if (res.error || res.status !== 0) {
+    const detail = (res.error?.message || res.stderr || res.stdout || "").toString("utf8").trim();
+    throw new Error(`Failed to extract ${path.basename(archivePath)} via ${tarBin}: ${detail}`);
   }
 }
 

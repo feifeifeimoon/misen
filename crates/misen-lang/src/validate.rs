@@ -44,6 +44,12 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
     for a in &ir.actors {
         if let Some(ref place) = a.place {
             if let Some((_, ref target_actor)) = place.relation {
+                if target_actor == &a.name {
+                    return Err(MisenError::Semantic {
+                        message: format!("actor '{}' place(...) cannot reference itself", a.name),
+                        hint: Some("reference a different actor or set at=(x,y,z) directly".into()),
+                    });
+                }
                 if !actor_names.contains(target_actor) {
                     return Err(MisenError::Semantic {
                         message: format!(
@@ -65,7 +71,21 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
 
     let mut shot_names = HashSet::new();
     for s in &ir.shots {
-        shot_names.insert(s.name.clone());
+        if !shot_names.insert(s.name.clone()) {
+            return Err(MisenError::Semantic {
+                message: format!("duplicate shot name '{}'", s.name),
+                hint: Some("give each shot a distinct variable name (e.g. shot1, shot2)".into()),
+            });
+        }
+        if s.t_start < -1e-4 {
+            return Err(MisenError::Semantic {
+                message: format!(
+                    "shot '{}' has negative start time ({:.2})",
+                    s.name, s.t_start
+                ),
+                hint: Some("ensure cut(t0, t1) starts at t0 >= 0.0".into()),
+            });
+        }
         if s.t_end <= s.t_start {
             return Err(MisenError::Semantic {
                 message: format!(
@@ -89,6 +109,15 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
                 check_target(to, &s.name)?;
             }
             CameraMove::Ots { over, look, .. } => {
+                if over == look {
+                    return Err(MisenError::Semantic {
+                        message: format!(
+                            "shot '{}' ots(over={over}, look={look}) cannot reference the same actor",
+                            s.name
+                        ),
+                        hint: Some("ots(...) requires two distinct actors".into()),
+                    });
+                }
                 if !actor_names.contains(over) || !actor_names.contains(look) {
                     return Err(MisenError::Semantic {
                         message: format!(

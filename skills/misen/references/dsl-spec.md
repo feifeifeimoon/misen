@@ -64,7 +64,7 @@ dist_duel = 3.2
 | `cyclorama(...)` | `grey=0.84`, `shadow=0.65` | 无缝灰白无影棚地面 + 渐变背景 |
 | `void(...)` | `grey=0.84` | 纯色无地面背景（适合悬浮或纯底色预览） |
 | `aspect(...)` | `16:9 \| 9:16 \| 2.39:1 \| 4:3 \| 1:1` | 声明画幅比例；`misen check` 与渲染默认按此画幅计算构图 |
-| `light(...)` | `preset=studio \| rembrandt \| rim_noir \| overhead`, `yaw=35`, `pitch=55`, `soft=0.7`, `fill=0.45` | 棚拍布光预设与细调；强烈影响 AI 视频重绘时的明暗光影继承 |
+| `light(...)` | `preset=studio \| rembrandt \| rim_noir \| overhead`, `yaw=35`, `pitch=55`, `soft=0.72`, `fill=0.48` | 棚拍布光预设与细调；强烈影响 AI 视频重绘时的明暗光影继承 |
 | `prop(...)` | `asset`, `at=(0,0,0)`, `yaw=0`, `scale=1.0`, `on=other_prop` | 摆放静态白模布景/道具（支持内置块体、本地 `.glb` 或 Forma 导出件；`on=` 预留解析） |
 | `box(...)` / `wall(...)` | `at=(0,1,0)`, `size=(1,2,1)`, `yaw=0`, `grey=0.70` | 摆放白模建筑块/巷道墙/掩体/台阶（无需外部 `.glb`） |
 | `wind(...)` | `dir=(1,0,0.25)`, `speed=2.0`, `gust=0.35` | 舞台风场（驱动 NeDO 布料的阵风飘动与起伏） |
@@ -82,7 +82,7 @@ dist_duel = 3.2
 | `place(...)` | `front_of \| behind \| left_of \| right_of = target`, `dist=2.0`, `on=prop` | 相对空间调度，消灭手算绝对坐标 |
 | `face(...)` | `target`（角色名或 `(x,y,z)`） | 自动转向面向目标，消灭心算 `yaw` |
 | `look_at(...)` | `target`（角色名或 `(x,y,z)`） | 头部视线实时追踪目标（限幅 ±50° 自然颈部转动，原生 glTF 骨架生效） |
-| `wear(...)` | `kind`（`"cloak"` / `"skirt"` / `"ribbon"`）, `grey=0.72`, `stiffness=1.0`, `length=1.0` | 穿戴内置 NeDO 神经物理布料预设（自动 16 胶囊体防穿模与双面法线输出；不写则零开销） |
+| `wear(...)` | `kind`（`"cloak"` / `"skirt"` / `"ribbon"`）, `grey=0.72`, `color=crimson \| teal \| "#c83e4d" \| (r,g,b)`, `stiffness=1.0`, `length=1.0` | 穿戴内置 NeDO 神经物理布料预设（自动胶囊体防穿模、渲染期 Loop 平滑细分与 Charlie Sheen 织物着色；不写 `color` 默认灰白模，不写 `wear` 零开销） |
 | `equip(...)` | `asset`, `hand=right \| left`, `grip=one_hand \| two_hand`, `offset=(0,0,0)`, `rot=(0,0,0)` | 手部挂载武器/道具；`two_hand` 启用副手 2-Bone IK 自动贴合（53 骨与 `capsule` 均支持） |
 | `tint(...)` | `body=0.76`, `joint=0.36`, `prop=keep \| clay` | 控制白模灰度及道具是否保留原色（如木枪杆 + 红缨） |
 
@@ -90,7 +90,7 @@ dist_duel = 3.2
 | 算子 | 参数 | 说明 |
 | :--- | :--- | :--- |
 | `act(...)` | `clip`, `dur=2.0`, `t=auto`, `blend=0.2`, `speed=1.0`, `root=keep_xz \| in_place \| reset`, `loop=false`, `clip_in=0`, `clip_out=`, `mirror=false`, `hand_pose=relaxed \| dance \| fist \| sword_finger \| open` | 播放动捕/内置片段；支持片段裁剪（`clip_in`/`clip_out`）、左右镜像（`mirror`）、手指造型预设（`hand_pose`）与自动 2-Bone 腿部 IK 脚底锁地防滑步；传 `t=` 时对齐绝对时刻 |
-| `hold(...)` | `dur=0.5` | 定格当前最后一帧姿势 |
+| `hold(...)` | `dur=1.0` | 定格当前最后一帧姿势 |
 | `wait(...)` | `dur=1.0` | 原地待机推进时间游标（用于多人对戏错峰出手） |
 | `move_to(...)` | `at=(x,0,z)`, `dur=1.5`, `facing=auto \| deg`, `ease=smooth \| linear` | 显式走位位移（让原地动捕也能完成全场调度） |
 
@@ -111,12 +111,12 @@ dist_duel = 3.2
 | `frame(...)` | `target`, `shot=ews \| ws \| mls \| ms \| mcu \| cu \| ecu`, `side=front \| front_left \| front_right \| left \| right \| back`, `angle=eye \| low \| high \| birds_eye`, `rule=center \| thirds_left \| thirds_right` | **语义景别自动构图**：按角色身高与焦段自动反算机位，保证三分法构图且不切头 |
 | `static(...)` | `at=(x,y,z)`, `look=target` | 精确固定机位 |
 | `track(...)` / `follow(...)` | `target`, `offset=(x,y,z)`, `lag=0.0` | 跟拍目标（`lag` 模拟云台阻尼延迟） |
-| `orbit(...)` | `target`, `r=3.5`, `yaw=-35..75`, `h=1.3` | 环绕运镜 |
+| `orbit(...)` | `target`, `r=3.6`, `yaw=-30..60`, `h=1.3` | 环绕运镜 |
 | `push(...)` / `dolly(...)` | `target`, `from=(x,y,z)`, `to=(x,y,z)`, `ease=smooth \| linear \| in \| out` | 轨道推拉运镜 |
-| `truck(...)` | `target`, `lateral=-2.0..2.0`, `dist=3.2`, `h=1.4` | 横移滑轨运镜 |
-| `crane(...)` / `jib(...)` | `target`, `h=0.8..3.6`, `dist=4.2`, `yaw=0` | 摇臂升降大场面运镜 |
-| `pan(...)` | `at=(x,y,z)`, `yaw=-30..30`, `pitch=0` | 定点左右摇镜 |
-| `tilt(...)` | `at=(x,y,z)`, `pitch=-25..20`, `yaw=0` | 定点上下仰俯摇镜（如从枪尖摇至面部） |
+| `truck(...)` | `target`, `lateral=-2.0..2.0`, `dist=3.2`, `h=1.35` | 横移滑轨运镜 |
+| `crane(...)` / `jib(...)` | `target`, `h=0.8..3.2`, `dist=3.8`, `yaw=0` | 摇臂升降大场面运镜 |
+| `pan(...)` | `at=(x,y,z)`, `yaw=-25..25`, `pitch=0` | 定点左右摇镜 |
+| `tilt(...)` | `at=(x,y,z)`, `pitch=-20..20`, `yaw=0` | 定点上下仰俯摇镜（如从枪尖摇至面部） |
 | `ots(...)` | `over=actor_a`, `look=actor_b`, `side=right \| left`, `dist=1.8`, `h=1.55` | 双人过肩镜头（Over-The-Shoulder） |
 | `dolly_zoom(...)` | `target`, `shot=ms`, `lens=28..85` | 希区柯克变焦（主体等大、背景透视压缩） |
 | `whip(...)` | `from=target_a`, `to=target_b`, `at=(x,y,z)`, `ease=in_out` | 快速甩镜切换焦点 |
@@ -128,7 +128,7 @@ dist_duel = 3.2
 | :--- | :--- | :--- |
 | `cut(...)` | `cut(t0, t1)` **或** `cut(dur=1.8)` | 硬切区间；`cut(dur=...)` 自动紧接上一镜头结尾 |
 | `dissolve(...)` | `dur=2.0`, `over=0.35` | 声明叠化过渡（当前解析保留 `over`，渲染阶段暂按硬切处理，叠化像素混合待后续版本实现） |
-| `fade_in(...)` / `fade_out(...)` | `dur=0.5` | 叠加在片头/片尾的黑场淡入淡出 |
+| `fade_in(...)` / `fade_out(...)` | `dur=0.4` | 叠加在片头/片尾的黑场淡入淡出 |
 
 ---
 

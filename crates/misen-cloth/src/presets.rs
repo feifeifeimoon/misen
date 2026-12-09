@@ -23,14 +23,15 @@ impl BodyFrame {
 
 pub fn chest_frame(actor: &EvaluatedActor) -> BodyFrame {
     let jp = &actor.joint_pos;
-    let l_sh = jp[Bone::LShoulder as usize];
-    let r_sh = jp[Bone::RShoulder as usize];
     let l_ua = jp[Bone::LUpperArm as usize];
     let r_ua = jp[Bone::RUpperArm as usize];
+    let l_sh = jp[Bone::LShoulder as usize];
+    let r_sh = jp[Bone::RShoulder as usize];
 
-    let mut left_vec = l_sh - r_sh;
-    if left_vec.length_squared() < 1e-5 {
-        left_vec = l_ua - r_ua;
+    // Prefer upper-arm span (~0.35m wide, centered at shoulder line) over sternoclavicular `LShoulder/RShoulder`
+    let mut left_vec = l_ua - r_ua;
+    if left_vec.length_squared() < 1e-4 {
+        left_vec = l_sh - r_sh;
     }
     let left = left_vec.normalize_or_zero();
     let left = if left.length_squared() > 0.5 {
@@ -52,7 +53,9 @@ pub fn chest_frame(actor: &EvaluatedActor) -> BodyFrame {
         fwd = Vec3::Z;
     }
     let up = fwd.cross(left).normalize_or_zero();
-    let origin = (l_sh + r_sh) * 0.5;
+    // Anchor at the true upper-back shoulder line rather than the anterior sternoclavicular joint
+    let ua_mid = (l_ua + r_ua) * 0.5;
+    let origin = ua_mid * 0.55 + jp[Bone::Neck as usize] * 0.45;
 
     BodyFrame {
         origin,
@@ -73,7 +76,8 @@ pub fn pelvis_frame(actor: &EvaluatedActor) -> BodyFrame {
         Vec3::X
     };
 
-    let up_raw = (jp[Bone::Spine as usize] - jp[Bone::Pelvis as usize]).normalize_or_zero();
+    // Use Pelvis -> Chest so the pelvic vertical axis stays upright instead of tilting with sacrum offset
+    let up_raw = (jp[Bone::Chest as usize] - jp[Bone::Pelvis as usize]).normalize_or_zero();
     let up_hint = if up_raw.length_squared() > 0.5 {
         up_raw
     } else {
@@ -86,8 +90,12 @@ pub fn pelvis_frame(actor: &EvaluatedActor) -> BodyFrame {
     }
     let up = fwd.cross(left).normalize_or_zero();
 
+    // Blend `Pelvis` (sacrum) with thigh midpoint so frame origin sits at the true center of the pelvic shell
+    let hip_mid = (l_th + r_th) * 0.5;
+    let origin = jp[Bone::Pelvis as usize] * 0.35 + hip_mid * 0.65;
+
     BodyFrame {
-        origin: jp[Bone::Pelvis as usize],
+        origin,
         left,
         up,
         fwd,
@@ -108,6 +116,15 @@ pub struct PinBinding {
 }
 
 impl PinBinding {
+    #[inline]
+    pub fn eval_world_cached(&self, chest: &BodyFrame, pelvis: &BodyFrame) -> Vec3 {
+        let f = match self.frame {
+            PinFrameKind::Chest => chest,
+            PinFrameKind::Pelvis => pelvis,
+        };
+        f.transform_point(self.local_offset)
+    }
+
     pub fn eval_world(&self, actor: &EvaluatedActor) -> Vec3 {
         let f = match self.frame {
             PinFrameKind::Chest => chest_frame(actor),
@@ -140,7 +157,7 @@ fn build_cloak(actor: &EvaluatedActor, s: f32, len_scale: f32) -> GeneratedGarme
     let rows = 20usize;
     let frame = chest_frame(actor);
 
-    let top_half_w = 0.185 * s;
+    let top_half_w = 0.195 * s;
     let bot_half_w = 0.50 * s;
     let length = 1.18 * s * len_scale;
 
@@ -154,12 +171,12 @@ fn build_cloak(actor: &EvaluatedActor, s: f32, len_scale: f32) -> GeneratedGarme
         let half_w = top_half_w + (bot_half_w - top_half_w) * v.powf(0.85);
         for c in 0..cols {
             let u = (c as f32 / (cols - 1) as f32) * 2.0 - 1.0; // -1 (right) .. +1 (left)
-                                                                // Gentle curved collar hugging the upper back without sticking out past shoulders
-            let collar_curve = 0.045 * s * (u * u);
+                                                                // Gentle curved collar hugging the upper back cleanly behind deltoids
+            let collar_curve = 0.015 * s * (u * u);
             let x = u * half_w;
-            let y = 0.015 * s - v * length - 0.032 * s * (1.0 - v) * (u * u);
-            // Offset behind the torso capsules (-fwd) so initial mesh starts penetration-free
-            let z = -(0.165 * s + 0.06 * s * v) + collar_curve * (1.0 - 0.7 * v);
+            let y = 0.012 * s - v * length - 0.028 * s * (1.0 - v) * (u * u);
+            // Offset cleanly behind the upper-back & deltoid surface (chest_frame.origin.z ≈ -0.04)
+            let z = -(0.135 * s + 0.05 * s * v) + collar_curve * (1.0 - 0.7 * v);
 
             let local = Vec3::new(x, y, z);
             let idx = r * cols + c;
@@ -184,13 +201,13 @@ fn build_cloak(actor: &EvaluatedActor, s: f32, len_scale: f32) -> GeneratedGarme
             let i10 = (r * cols + c + 1) as u32;
             let i01 = ((r + 1) * cols + c) as u32;
             let i11 = ((r + 1) * cols + c + 1) as u32;
-            // Alternate diagonals to prevent directional bias in folds
+            // CCW outward winding (-Z exterior normal) with alternating diagonals
             if (r + c) % 2 == 0 {
-                faces.push([i00, i01, i10]);
-                faces.push([i10, i01, i11]);
+                faces.push([i00, i10, i01]);
+                faces.push([i10, i11, i01]);
             } else {
-                faces.push([i00, i01, i11]);
-                faces.push([i00, i11, i10]);
+                faces.push([i00, i11, i01]);
+                faces.push([i00, i10, i11]);
             }
         }
     }
@@ -209,11 +226,13 @@ fn build_skirt(actor: &EvaluatedActor, s: f32, len_scale: f32) -> GeneratedGarme
     let rows = 15usize;
     let frame = pelvis_frame(actor);
 
-    let waist_rx = 0.168 * s;
-    let waist_rz = 0.145 * s;
-    let hem_rx = 0.44 * s;
-    let hem_rz = 0.41 * s;
-    let length = 0.78 * s * len_scale;
+    // Snug high-waisted fit around anatomical waist (female/male waist x≈±0.125..0.155),
+    // smoothly easing out over the iliac crest / hips (x≈±0.17) before flaring to the A-line hem.
+    let waist_rx = 0.144 * s;
+    let waist_rz = 0.118 * s;
+    let hem_rx = 0.48 * s;
+    let hem_rz = 0.44 * s;
+    let length = 0.86 * s * len_scale;
 
     let mut rest = Vec::with_capacity(segs * rows);
     let mut pinned = vec![false; segs * rows];
@@ -221,15 +240,17 @@ fn build_skirt(actor: &EvaluatedActor, s: f32, len_scale: f32) -> GeneratedGarme
 
     for r in 0..rows {
         let v = r as f32 / (rows - 1) as f32;
-        let flare = v.powf(0.9);
-        let rx = waist_rx + (hem_rx - waist_rx) * flare;
-        let rz = waist_rz + (hem_rz - waist_rz) * flare;
-        let y = 0.05 * s - v * length;
+        // Hip bell curve clears hip shell by r=2 while keeping r=0 tailored snugly to the waist
+        let hip_ease = (v / 0.18).clamp(0.0, 1.0);
+        let hip_s = hip_ease * hip_ease * (3.0 - 2.0 * hip_ease);
+        let rx = waist_rx + 0.056 * s * hip_s + (hem_rx - waist_rx - 0.056 * s) * v.powf(0.95);
+        let rz = waist_rz + 0.050 * s * hip_s + (hem_rz - waist_rz - 0.050 * s) * v.powf(0.95);
+        let y = 0.105 * s - v * length;
 
         for c in 0..segs {
             let theta = (c as f32 / segs as f32) * std::f32::consts::TAU;
-            // Subtle natural pleat ripple at hem
-            let pleat = 1.0 + 0.025 * v * (theta * 6.0).sin();
+            // Subtle natural pleat ripple at hem (zero at waist so waistband stays smooth)
+            let pleat = 1.0 + 0.030 * v * (theta * 7.0).sin();
             let local = Vec3::new(theta.cos() * rx * pleat, y, theta.sin() * rz * pleat);
             let idx = r * segs + c;
             rest.push(frame.transform_point(local));
@@ -253,8 +274,9 @@ fn build_skirt(actor: &EvaluatedActor, s: f32, len_scale: f32) -> GeneratedGarme
             let i10 = (r * segs + cn) as u32;
             let i01 = ((r + 1) * segs + c) as u32;
             let i11 = ((r + 1) * segs + cn) as u32;
-            faces.push([i00, i01, i10]);
-            faces.push([i10, i01, i11]);
+            // CCW outward winding (+radial exterior normal)
+            faces.push([i00, i10, i01]);
+            faces.push([i10, i11, i01]);
         }
     }
 
@@ -285,9 +307,9 @@ fn build_ribbon(actor: &EvaluatedActor, s: f32, len_scale: f32) -> GeneratedGarm
             let v = r as f32 / (rows - 1) as f32;
             for c in 0..cols {
                 let u = (c as f32 / (cols - 1) as f32) - 0.5;
-                let x = side * (0.13 * s + 0.05 * s * v) + u * width;
-                let y = 0.03 * s - v * length;
-                let z = -(0.145 * s + 0.04 * s * v);
+                let x = side * (0.135 * s + 0.045 * s * v) + u * width;
+                let y = 0.06 * s - v * length;
+                let z = -(0.122 * s + 0.03 * s * v);
                 let local = Vec3::new(x, y, z);
                 let idx = base + r * cols + c;
                 rest.push(frame.transform_point(local));
@@ -307,8 +329,9 @@ fn build_ribbon(actor: &EvaluatedActor, s: f32, len_scale: f32) -> GeneratedGarm
                 let i10 = (base + r * cols + c + 1) as u32;
                 let i01 = (base + (r + 1) * cols + c) as u32;
                 let i11 = (base + (r + 1) * cols + c + 1) as u32;
-                faces.push([i00, i01, i10]);
-                faces.push([i10, i01, i11]);
+                // CCW outward winding (-Z exterior normal)
+                faces.push([i00, i10, i01]);
+                faces.push([i10, i11, i01]);
             }
         }
     }

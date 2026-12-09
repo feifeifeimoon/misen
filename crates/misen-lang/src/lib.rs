@@ -6,7 +6,7 @@ use misen_core::{MisenError, StageIR};
 
 pub const SPEC_GBNF: &str = include_str!("../../../grammar/misen_pipe.gbnf");
 
-pub const SPEC_CONCISE: &str = r#"# Misen-Pipe v1.0 Quick Reference (Right-handed Y-up, meters, deg, seconds, 35mm lens)
+pub const SPEC_CONCISE: &str = r##"# Misen-Pipe v1.0 Quick Reference (Right-handed Y-up, meters, deg, seconds, 35mm lens)
 Syntax: `name = expr | op(...) | op(...)` (leading `|` continues line; `#` comments; constants `+ - * /`)
 Ranges: `a..b` (2-pt smooth), `a..b..c` (3-pt speed ramp) | Anchors: `actor.head|chest|pelvis|hand_r|hand_l|feet`
 
@@ -21,7 +21,7 @@ STAGE:
 ACTORS (multi-actor supported; `actor` alias for `mannequin`; built-ins: "male", "female", "capsule"):
   hero = mannequin("female", at=(0,0,0), yaw=0, scale=1.0)
        | place(front_of|behind|left_of|right_of=other, dist=3.0) | face(other) | look_at(other)
-       | wear("cloak"|"skirt"|"ribbon", grey=0.72, stiffness=1.0, length=1.0)
+       | wear("cloak"|"skirt"|"ribbon", grey=0.72, color="#c83e4d"|crimson|teal|(r,g,b), stiffness=1.0, length=1.0)
        | equip("spear", hand=right|left, grip=one_hand|two_hand)
        | tint(body=0.93, joint=0.78, prop=keep|clay)
        | act("clip_or_file://.bvh", dur=2.0, t=auto, blend=0.2, speed=1.0, root=keep_xz|in_place|reset, clip_in=0, clip_out=, mirror=false, hand_pose=relaxed|dance|fist|sword_finger|open)
@@ -40,7 +40,7 @@ SHOTS & CINEMATOGRAPHY (one move + one cut/dissolve per shot):
         | cut(dur=1.8) | cut(t0, t1) | dissolve(dur=2.0, over=0.35) | fade_in(0.3) | fade_out(0.4)
 
 QUERIES: distance(actor_a, actor_b, at=1.6) | framing(shot_name, actor)
-"#;
+"##;
 
 pub fn parse_misen(src: &str) -> Result<StageIR, MisenError> {
     let tokens = lexer::tokenize(src)?;

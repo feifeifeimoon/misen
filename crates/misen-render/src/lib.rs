@@ -202,7 +202,11 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
             .map(|e| e.eq_ignore_ascii_case("mp4"))
             .unwrap_or(false);
 
-        let mut active_passes = job.passes.clone();
+        let mut active_passes = if job.passes.is_empty() {
+            vec![PassKind::Clay]
+        } else {
+            job.passes.clone()
+        };
         if is_single_mp4 {
             active_passes = vec![active_passes[0]];
         } else {

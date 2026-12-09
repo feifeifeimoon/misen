@@ -54,7 +54,8 @@ fn compute_ssao(uv: vec2<f32>, center_depth: f32, frag_xy: vec2<f32>) -> f32 {
         return 1.0;
     }
 
-    let vn = normalize(textureSampleLevel(normal_tex, lin_sampler, uv, 0.0).xyz * 2.0 - vec3<f32>(1.0));
+    let vn_raw = textureSampleLevel(normal_tex, lin_sampler, uv, 0.0).xyz * 2.0 - vec3<f32>(1.0);
+    let vn = vn_raw / max(length(vn_raw), 1e-4);
     let texel = p.params.xy;
     let px_radius = clamp((22.0 / max(center_depth, 0.9)) / max(p.grade.w * 2.2, 0.5), 4.0, 16.0);
     let base_angle = ign(frag_xy) * 6.2831853;
@@ -77,7 +78,8 @@ fn compute_ssao(uv: vec2<f32>, center_depth: f32, frag_xy: vec2<f32>) -> f32 {
         if (dz > 0.015 && dz < 0.28) {
             let range_w = smoothstep(0.28, 0.04, dz);
             let dist_w = 1.0 - frac * 0.45;
-            let s_vn = normalize(textureSampleLevel(normal_tex, lin_sampler, suv, 0.0).xyz * 2.0 - vec3<f32>(1.0));
+            let s_vn_raw = textureSampleLevel(normal_tex, lin_sampler, suv, 0.0).xyz * 2.0 - vec3<f32>(1.0);
+            let s_vn = s_vn_raw / max(length(s_vn_raw), 1e-4);
             let crease_w = 0.35 + 0.65 * (1.0 - max(dot(vn, s_vn), 0.0));
             occ = occ + range_w * dist_w * crease_w;
         }

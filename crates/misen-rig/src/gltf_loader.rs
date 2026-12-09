@@ -1057,7 +1057,8 @@ fn load_gltf_static(
 ) -> Result<(), MisenError> {
     let (doc, buffers) = load_gltf_buffers_from_file(path)?;
 
-    for mesh in doc.meshes() {
+    let mut emit_mesh = |mesh: gltf::Mesh<'_>, world_xf: Mat4| {
+        let normal_mat = glam::Mat3::from_mat4(world_xf).inverse().transpose();
         for prim in mesh.primitives() {
             let reader = prim.reader(|buf| buffers.get(buf.index()).map(Vec::as_slice));
             let Some(positions) = reader.read_positions() else {
@@ -1077,10 +1078,8 @@ fn load_gltf_static(
 
             let base_v = vertices.len() as u32;
             for i in 0..pos_vec.len() {
-                let wp = xform.transform_point3(Vec3::from_array(pos_vec[i]));
-                let wn = xform
-                    .transform_vector3(Vec3::from_array(norm_vec[i]))
-                    .normalize_or_zero();
+                let wp = world_xf.transform_point3(Vec3::from_array(pos_vec[i]));
+                let wn = (normal_mat * Vec3::from_array(norm_vec[i])).normalize_or_zero();
                 vertices.push(SkinnedVertex {
                     pos: wp.to_array(),
                     normal: wn.to_array(),
@@ -1100,6 +1099,34 @@ fn load_gltf_static(
                     indices.push(base_v + i);
                 }
             }
+        }
+    };
+
+    fn walk_node(
+        node: gltf::Node<'_>,
+        parent_xf: Mat4,
+        emit: &mut impl FnMut(gltf::Mesh<'_>, Mat4),
+    ) {
+        let local = Mat4::from_cols_array_2d(&node.transform().matrix());
+        let world = parent_xf * local;
+        if let Some(mesh) = node.mesh() {
+            emit(mesh, world);
+        }
+        for child in node.children() {
+            walk_node(child, world, emit);
+        }
+    }
+
+    let mut visited_any = false;
+    for scene in doc.scenes() {
+        for root in scene.nodes() {
+            visited_any = true;
+            walk_node(root, xform, &mut emit_mesh);
+        }
+    }
+    if !visited_any {
+        for mesh in doc.meshes() {
+            emit_mesh(mesh, xform);
         }
     }
     Ok(())

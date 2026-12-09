@@ -14,14 +14,19 @@ pub struct CameraState {
 
 impl CameraState {
     pub fn view_matrix(&self) -> Mat4 {
-        let fwd = (self.target - self.eye).normalize_or_zero();
+        let raw_fwd = self.target - self.eye;
+        let (fwd, safe_target) = if raw_fwd.length_squared() < 1e-8 {
+            (-Vec3::Z, self.eye - Vec3::Z)
+        } else {
+            (raw_fwd.normalize(), self.target)
+        };
         let base_up = if fwd.y.abs() > 0.98 { Vec3::Z } else { Vec3::Y };
         let up = if self.roll_rad.abs() > 1e-5 {
             Quat::from_axis_angle(fwd, self.roll_rad) * base_up
         } else {
             base_up
         };
-        Mat4::look_at_rh(self.eye, self.target, up)
+        Mat4::look_at_rh(self.eye, safe_target, up)
     }
 
     pub fn proj_matrix(&self, aspect: f32) -> Mat4 {
@@ -120,6 +125,7 @@ pub fn eval_shot_camera(
             let yaw = side.yaw_deg().to_radians();
             let pitch = pitch_override
                 .unwrap_or_else(|| angle.pitch_deg())
+                .clamp(-85.0, 85.0)
                 .to_radians();
             let horiz = dist * pitch.cos();
             let eye_pos = base_target
@@ -259,8 +265,18 @@ pub fn eval_shot_camera(
         let f = hh.freq * std::f32::consts::TAU;
         let dx = (global_t * f * 0.71).sin() * hh.amp + (global_t * f * 1.37).cos() * hh.amp * 0.35;
         let dy = (global_t * f * 0.53 + 1.1).cos() * hh.amp * 0.85;
-        eye += Vec3::new(dx, dy, 0.0);
-        target += Vec3::new(dx * 0.4, dy * 0.4, 0.0);
+        let fwd = (target - eye).normalize_or_zero();
+        let right = {
+            let r = fwd.cross(Vec3::Y).normalize_or_zero();
+            if r.length_squared() > 0.5 {
+                r
+            } else {
+                Vec3::X
+            }
+        };
+        let shake = right * dx + Vec3::Y * dy;
+        eye += shake;
+        target += shake * 0.4;
     }
 
     CameraState {

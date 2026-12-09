@@ -1,17 +1,19 @@
 //! High-level NeDO cloth time-stepper and multi-actor scene simulator.
 
 use glam::Vec3;
-use misen_core::{GarmentSpec, StageIR, WindSpec};
+use misen_core::{GarmentKind, GarmentSpec, StageIR, WindSpec};
 use misen_rig::{EvaluatedActor, SceneEvaluator, SkinnedVertex, STAGE_ROOT_BONE};
 
 use crate::collider::{
-    build_actor_capsules, project_penetrations, query_contacts, BoxObstacle, CapsuleCollider,
+    build_actor_capsules, project_penetrations_swept, query_contacts, separate_garment_layers,
+    BoxObstacle, CapsuleCollider,
 };
 use crate::energy::{
     compute_energy_gradient, ClothGeometry, ClothMaterial, ContactPlane, PhysicsParams,
 };
 use crate::nn::{nedo_forward, MeshGraph, NedoHistory, NedoWeights, NedoWorkspace};
-use crate::presets::{generate_garment, PinBinding};
+use crate::presets::{chest_frame, generate_garment, pelvis_frame, PinBinding};
+use crate::subdiv::LoopSubdivider;
 
 /// Material ID reserved for NeDO cloth in `mrt_clay.wgsl` (4u is studio cyclorama floor).
 pub const CLOTH_MAT_ID: u32 = 5;
@@ -39,8 +41,10 @@ impl Default for SolverSettings {
 
 pub struct ClothInstance {
     pub actor_index: usize,
-    pub grey: f32,
+    pub layer: u8,
+    pub color: [f32; 3],
     pub geom: ClothGeometry,
+    pub subdiv: LoopSubdivider,
     pub graph: MeshGraph,
     pub material: ClothMaterial,
     pub physics: PhysicsParams,
@@ -55,11 +59,13 @@ pub struct ClothInstance {
     // Scratch buffers
     inertial: Vec<Vec3>,
     candidate: Vec<Vec3>,
+    prev_candidate: Vec<Vec3>,
     gradient: Vec<Vec3>,
     raw_grad: Vec<Vec3>,
     update: Vec<Vec3>,
     contacts: Vec<ContactPlane>,
-    normals: Vec<Vec3>,
+    sub_positions: Vec<Vec3>,
+    sub_normals: Vec<Vec3>,
     ws: NedoWorkspace,
 }
 
@@ -84,12 +90,22 @@ impl ClothInstance {
         };
         let n = gen.rest.len();
         let geom = ClothGeometry::build(gen.rest.clone(), gen.faces, &material);
+        let subdiv = LoopSubdivider::build(n, &geom.faces, &gen.pinned);
+        let sub_n = subdiv.vertex_count();
         let graph = MeshGraph::build(n, &geom.edges);
+        let color = spec.resolved_color().map(|c| c.clamp(0.02, 0.98));
+        let layer = match spec.kind {
+            GarmentKind::Skirt => 0,
+            GarmentKind::Ribbon => 1,
+            GarmentKind::Cloak => 2,
+        };
 
         Self {
             actor_index,
-            grey: spec.grey.clamp(0.08, 0.98),
+            layer,
+            color,
             geom,
+            subdiv,
             graph,
             material,
             physics,
@@ -101,21 +117,23 @@ impl ClothInstance {
             history: NedoHistory::zeros(n),
             inertial: vec![Vec3::ZERO; n],
             candidate: vec![Vec3::ZERO; n],
+            prev_candidate: vec![Vec3::ZERO; n],
             gradient: vec![Vec3::ZERO; n],
             raw_grad: vec![Vec3::ZERO; n],
             update: vec![Vec3::ZERO; n],
             contacts: vec![ContactPlane::default(); n],
-            normals: vec![Vec3::Y; n],
+            sub_positions: Vec::with_capacity(sub_n),
+            sub_normals: vec![Vec3::Y; sub_n],
             ws: NedoWorkspace::new(n),
         }
     }
 
     pub fn vertex_count(&self) -> usize {
-        self.positions.len()
+        self.subdiv.vertex_count()
     }
 
     pub fn index_count(&self) -> usize {
-        self.geom.faces.len() * 3
+        self.subdiv.index_count()
     }
 
     /// Advance one physics substep using NeDO learned iterations + interleaved penetration projection.
@@ -145,9 +163,11 @@ impl ClothInstance {
             self.candidate[i] = Vec3::new(inert.x, inert.y - dy, inert.z);
         }
 
-        // Apply exact pin targets to inertial & candidate
+        // Apply exact pin targets to inertial & candidate (compute body frames once per substep)
+        let c_frame = chest_frame(actor);
+        let p_frame = pelvis_frame(actor);
         for bind in &self.bindings {
-            let target = bind.eval_world(actor);
+            let target = bind.eval_world_cached(&c_frame, &p_frame);
             self.inertial[bind.vertex] = target;
             self.candidate[bind.vertex] = target;
         }
@@ -163,9 +183,11 @@ impl ClothInstance {
             &mut self.contacts,
         );
 
-        // Interleave initial penetration projection on candidate
-        project_penetrations(
+        // Interleave initial swept penetration projection on candidate (uses previous positions & edges)
+        project_penetrations_swept(
             &mut self.candidate,
+            Some(&self.positions),
+            Some(&self.geom.edges),
             &self.pinned,
             capsules,
             boxes,
@@ -199,6 +221,8 @@ impl ClothInstance {
                 &mut self.update,
             );
 
+            self.prev_candidate.copy_from_slice(&self.candidate);
+
             for i in 0..n {
                 if !self.pinned[i] {
                     // Safety clamp against extreme sudden motion spikes
@@ -207,12 +231,11 @@ impl ClothInstance {
                 }
             }
 
-            // Re-enforce pins & project out of body capsules / floor (DAT analog)
-            for bind in &self.bindings {
-                self.candidate[bind.vertex] = bind.eval_world(actor);
-            }
-            project_penetrations(
+            // Project out of body capsules / floor / boxes with prev-side coherency & edge anti-slicing
+            project_penetrations_swept(
                 &mut self.candidate,
+                Some(&self.positions),
+                Some(&self.geom.edges),
                 &self.pinned,
                 capsules,
                 boxes,
@@ -220,15 +243,13 @@ impl ClothInstance {
                 settings.projection_margin,
             );
 
-            // Update NeDO history using actual constrained displacement
+            // Update NeDO history using actual post-projection displacement
             for i in 0..n {
                 self.history.last_gradient[i] = self.raw_grad[i];
-                // Compute effective update from previous candidate is approximated by update_out
-                // (for non-penetrating vertices they are identical)
                 self.history.last_update[i] = if self.pinned[i] {
                     Vec3::ZERO
                 } else {
-                    self.update[i].clamp_length_max(0.04)
+                    self.candidate[i] - self.prev_candidate[i]
                 };
             }
             self.history.log_scale = new_log_scale;
@@ -244,27 +265,32 @@ impl ClothInstance {
         }
     }
 
-    pub fn recompute_normals(&mut self) {
-        self.normals.fill(Vec3::ZERO);
-        for &[i, j, k] in &self.geom.faces {
-            let a = self.positions[i as usize];
-            let b = self.positions[j as usize];
-            let c = self.positions[k as usize];
-            let n = (b - a).cross(c - a);
-            self.normals[i as usize] += n;
-            self.normals[j as usize] += n;
-            self.normals[k as usize] += n;
-        }
-        for n in &mut self.normals {
-            let len = n.length();
-            *n = if len > 1e-8 { *n / len } else { Vec3::Y };
-        }
+    pub fn evaluate_subdivided(
+        &mut self,
+        capsules: &[CapsuleCollider],
+        boxes: &[BoxObstacle],
+        floor_y: f32,
+        margin: f32,
+    ) {
+        self.subdiv
+            .evaluate(&self.positions, &mut self.sub_positions);
+        project_penetrations_swept(
+            &mut self.sub_positions,
+            None,
+            None,
+            &self.subdiv.sub_pinned,
+            capsules,
+            boxes,
+            floor_y,
+            margin,
+        );
     }
 
-    pub fn write_skinned_vertices(&mut self, out_verts: &mut Vec<SkinnedVertex>) {
-        self.recompute_normals();
-        let color = [self.grey, self.grey, self.grey];
-        for (p, n) in self.positions.iter().zip(self.normals.iter()) {
+    pub fn emit_subdivided_vertices(&mut self, out_verts: &mut Vec<SkinnedVertex>) {
+        self.subdiv
+            .recompute_normals(&self.sub_positions, &mut self.sub_normals);
+        let color = self.color;
+        for (p, n) in self.sub_positions.iter().zip(self.sub_normals.iter()) {
             out_verts.push(SkinnedVertex {
                 pos: p.to_array(),
                 normal: n.to_array(),
@@ -275,6 +301,18 @@ impl ClothInstance {
                 _pad: [0; 3],
             });
         }
+    }
+
+    pub fn write_skinned_vertices(
+        &mut self,
+        capsules: &[CapsuleCollider],
+        boxes: &[BoxObstacle],
+        floor_y: f32,
+        margin: f32,
+        out_verts: &mut Vec<SkinnedVertex>,
+    ) {
+        self.evaluate_subdivided(capsules, boxes, floor_y, margin);
+        self.emit_subdivided_vertices(out_verts);
     }
 }
 
@@ -349,6 +387,7 @@ impl SceneClothSimulator {
                     &self.settings,
                 );
             }
+            self.resolve_inter_garment_coarse();
         }
         // Damp residual pre-roll velocities cleanly
         for inst in &mut self.instances {
@@ -369,12 +408,12 @@ impl SceneClothSimulator {
         self.instances.iter().map(ClothInstance::index_count).sum()
     }
 
-    /// Static index buffer concatenated across all cloth instances.
+    /// Static index buffer concatenated across all cloth instances (Loop-subdivided).
     pub fn build_indices(&self) -> Vec<u32> {
         let mut out = Vec::with_capacity(self.total_indices());
         let mut base = 0u32;
         for inst in &self.instances {
-            for &[i, j, k] in &inst.geom.faces {
+            for &[i, j, k] in &inst.subdiv.sub_faces {
                 out.push(base + i);
                 out.push(base + j);
                 out.push(base + k);
@@ -414,17 +453,114 @@ impl SceneClothSimulator {
                     &self.settings,
                 );
             }
+            self.resolve_inter_garment_coarse();
             self.prev_actors = actors;
         }
         self.current_t = target_t;
     }
 
-    /// Pack all cloth meshes into `SkinnedVertex` buffer ready for `wgpu` rendering.
+    /// Resolve cloth-to-cloth layering collisions between garments worn by the same actor
+    /// (e.g. cloak over skirt/ribbon), then re-enforce body capsule clearance.
+    fn resolve_inter_garment_coarse(&mut self) {
+        let count = self.instances.len();
+        if count < 2 {
+            return;
+        }
+        let mut any_pair = false;
+        for a in 0..count {
+            for b in (a + 1)..count {
+                if self.instances[a].actor_index != self.instances[b].actor_index {
+                    continue;
+                }
+                any_pair = true;
+                let (left, right) = self.instances.split_at_mut(b);
+                let ia = &mut left[a];
+                let ib = &mut right[0];
+                let (inner, outer) = if ia.layer <= ib.layer {
+                    (ia, ib)
+                } else {
+                    (ib, ia)
+                };
+                separate_garment_layers(
+                    &mut inner.positions,
+                    &inner.geom.faces,
+                    &inner.pinned,
+                    &mut outer.positions,
+                    &outer.geom.faces,
+                    &outer.pinned,
+                    0.014,
+                );
+            }
+        }
+        if any_pair {
+            let floor_y = self.settings.floor_y;
+            let margin = self.settings.projection_margin;
+            for inst in &mut self.instances {
+                project_penetrations_swept(
+                    &mut inst.positions,
+                    None,
+                    Some(&inst.geom.edges),
+                    &inst.pinned,
+                    &self.capsules_scratch,
+                    &self.boxes,
+                    floor_y,
+                    margin,
+                );
+            }
+        }
+    }
+
+    /// Pack all Loop-subdivided cloth meshes into `SkinnedVertex` buffer ready for `wgpu` rendering.
     pub fn build_vertices(&mut self, out: &mut Vec<SkinnedVertex>) {
         out.clear();
         out.reserve(self.total_vertices());
+        let floor_y = self.settings.floor_y;
+        let margin = self.settings.projection_margin * 0.75;
         for inst in &mut self.instances {
-            inst.write_skinned_vertices(out);
+            inst.evaluate_subdivided(&self.capsules_scratch, &self.boxes, floor_y, margin);
+        }
+        // Final render-mesh cloth layering pass prevents any subdivided triangles from poking through
+        let count = self.instances.len();
+        if count >= 2 {
+            for a in 0..count {
+                for b in (a + 1)..count {
+                    if self.instances[a].actor_index != self.instances[b].actor_index {
+                        continue;
+                    }
+                    let (left, right) = self.instances.split_at_mut(b);
+                    let ia = &mut left[a];
+                    let ib = &mut right[0];
+                    let (inner, outer) = if ia.layer <= ib.layer {
+                        (ia, ib)
+                    } else {
+                        (ib, ia)
+                    };
+                    separate_garment_layers(
+                        &mut inner.sub_positions,
+                        &inner.subdiv.sub_faces,
+                        &inner.subdiv.sub_pinned,
+                        &mut outer.sub_positions,
+                        &outer.subdiv.sub_faces,
+                        &outer.subdiv.sub_pinned,
+                        0.008,
+                    );
+                }
+            }
+            for inst in &mut self.instances {
+                project_penetrations_swept(
+                    &mut inst.sub_positions,
+                    None,
+                    None,
+                    &inst.subdiv.sub_pinned,
+                    &self.capsules_scratch,
+                    &self.boxes,
+                    floor_y,
+                    margin,
+                );
+            }
+        }
+        for inst in &mut self.instances {
+            inst.emit_subdivided_vertices(out);
         }
     }
 }

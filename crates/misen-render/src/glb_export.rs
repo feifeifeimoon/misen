@@ -59,8 +59,16 @@ pub fn export_animated_glb(
     let mut colors = Vec::with_capacity(v_count);
     let mut joints_u16 = Vec::with_capacity(v_count);
     let mut weights = Vec::with_capacity(v_count);
-    let mut min_p = Vec3::splat(f32::MAX);
-    let mut max_p = Vec3::splat(f32::MIN);
+    let mut min_p = if v_count == 0 {
+        Vec3::ZERO
+    } else {
+        Vec3::splat(f32::MAX)
+    };
+    let mut max_p = if v_count == 0 {
+        Vec3::ZERO
+    } else {
+        Vec3::splat(f32::MIN)
+    };
 
     for v in &mesh.vertices {
         let p = Vec3::from_array(v.pos);
@@ -68,7 +76,12 @@ pub fn export_animated_glb(
         max_p = max_p.max(p);
         positions.push(v.pos);
         normals.push(v.normal);
-        colors.push(v.color);
+        // glTF 2.0 COLOR_0 expects linear RGB; Misen vertex colors are sRGB
+        colors.push([
+            v.color[0].clamp(0.0, 1.0).powf(2.2),
+            v.color[1].clamp(0.0, 1.0).powf(2.2),
+            v.color[2].clamp(0.0, 1.0).powf(2.2),
+        ]);
         joints_u16.push([
             bone_remap[v.joints[0] as usize],
             bone_remap[v.joints[1] as usize],
@@ -87,8 +100,15 @@ pub fn export_animated_glb(
     let mut cam_r: Vec<[f32; 4]> = Vec::with_capacity(num_frames);
     let mut first_fov = 0.7_f32;
 
+    let mut prev_cam_r: Option<Quat> = None;
+    let mut prev_joint_r: Vec<Option<Quat>> = vec![None; joint_count];
+
     for f in 0..num_frames {
-        let t = (f as f32 / fps as f32).min(duration);
+        let t = if duration > 1e-4 {
+            (f as f32 / fps as f32).min(duration)
+        } else {
+            f as f32 / fps as f32
+        };
         times.push(t);
         let state = eval.eval_frame(t, aspect);
         if f == 0 {
@@ -97,17 +117,30 @@ pub fn export_animated_glb(
         // Camera node world transform is inverse of view matrix (glTF cameras look down -Z)
         let cam_world = state.camera.view_matrix().inverse();
         let (_, cr, ct) = cam_world.to_scale_rotation_translation();
+        let mut cr_norm = cr.normalize();
+        if let Some(prev) = prev_cam_r {
+            if prev.dot(cr_norm) < 0.0 {
+                cr_norm = -cr_norm;
+            }
+        }
+        prev_cam_r = Some(cr_norm);
         cam_t.push(ct.to_array());
-        cam_r.push(cr.normalize().to_array());
+        cam_r.push(cr_norm.to_array());
 
         for (local_j, &palette_j) in used_bones.iter().enumerate() {
             let m = state.bone_palette[palette_j as usize];
             let (s, r, tr) = m.to_scale_rotation_translation();
-            let r = if r.is_finite() {
+            let mut r = if r.is_finite() {
                 r.normalize()
             } else {
                 Quat::IDENTITY
             };
+            if let Some(prev) = prev_joint_r[local_j] {
+                if prev.dot(r) < 0.0 {
+                    r = -r;
+                }
+            }
+            prev_joint_r[local_j] = Some(r);
             let s = if s.is_finite() { s } else { Vec3::ONE };
             joint_t[local_j].push(tr.to_array());
             joint_r[local_j].push(r.to_array());

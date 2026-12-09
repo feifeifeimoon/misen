@@ -351,6 +351,7 @@ enum SegmentKind {
         looped: bool,
         clip_in: f32,
         clip_out: Option<f32>,
+        base_xz: Vec3,
         mirror: bool,
         hand_pose: HandPose,
     },
@@ -401,9 +402,9 @@ impl SceneEvaluator {
         let mut resolved_pos: HashMap<String, Vec3> = HashMap::new();
         let mut resolved_yaw: HashMap<String, f32> = HashMap::new();
 
+        // Pass 1: resolve positions (and initial explicit yaws)
         for a in &ir.actors {
             let mut pos = a.at;
-            let mut yaw = a.yaw_deg;
             if let Some(ref place) = a.place {
                 if let Some((side, ref target_name)) = place.relation {
                     let tp = resolved_pos.get(target_name).copied().unwrap_or(Vec3::ZERO);
@@ -423,7 +424,14 @@ impl SceneEvaluator {
                     pos = tp + dir * place.dist;
                 }
             }
+            resolved_pos.insert(a.name.clone(), pos);
+            resolved_yaw.insert(a.name.clone(), a.yaw_deg);
+        }
+
+        // Pass 2: resolve `face(...)` yaws after all actor positions exist (supports forward refs)
+        for a in &ir.actors {
             if let Some(ref face) = a.face {
+                let pos = resolved_pos.get(&a.name).copied().unwrap_or(a.at);
                 let look_pt = match face {
                     TargetRef::ActorAnchor { actor, .. } => {
                         resolved_pos.get(actor).copied().unwrap_or(Vec3::ZERO)
@@ -432,11 +440,9 @@ impl SceneEvaluator {
                 };
                 let d = look_pt - pos;
                 if d.x.hypot(d.z) > 1e-4 {
-                    yaw = d.x.atan2(d.z).to_degrees();
+                    resolved_yaw.insert(a.name.clone(), d.x.atan2(d.z).to_degrees());
                 }
             }
-            resolved_pos.insert(a.name.clone(), pos);
-            resolved_yaw.insert(a.name.clone(), yaw);
         }
 
         let mut compiled_actors = Vec::with_capacity(ir.actors.len());
@@ -501,6 +507,44 @@ impl SceneEvaluator {
                         let embedded_name = clip.split('#').nth(1).unwrap_or(clip.as_str());
                         if let ActorRigKind::NativeGltf(ref native) = rig {
                             if let Some(gclip) = native.embedded_clips.get(embedded_name) {
+                                let base_xz = match root {
+                                    RootMode::KeepXz => accum_xz,
+                                    RootMode::InPlace | RootMode::Reset => Vec3::ZERO,
+                                };
+                                if *root == RootMode::KeepXz {
+                                    let end_t = sample_window_time(
+                                        *dur * *speed,
+                                        *clip_in,
+                                        *clip_out,
+                                        gclip.duration,
+                                        *looped,
+                                    );
+                                    let mut end_local = vec![Mat4::IDENTITY; native.joint_count];
+                                    for &j in &native.eval_order {
+                                        let (tr, rt, sc) = gclip.sample_joint(
+                                            j,
+                                            end_t,
+                                            native.rest_t[j],
+                                            native.rest_r[j],
+                                            native.rest_s[j],
+                                        );
+                                        let tr_use = if j == 0 || j == native.hip_joint {
+                                            tr
+                                        } else {
+                                            native.rest_t[j]
+                                        };
+                                        let local =
+                                            Mat4::from_scale_rotation_translation(sc, rt, tr_use);
+                                        end_local[j] = match native.parent[j] {
+                                            Some(p) => end_local[p] * local,
+                                            None => local,
+                                        };
+                                    }
+                                    let hip_end = end_local[native.hip_joint].w_axis.truncate()
+                                        * native.mesh_scale;
+                                    let dx = if *mirror { -hip_end.x } else { hip_end.x };
+                                    accum_xz += Vec3::new(dx, 0.0, hip_end.z);
+                                }
                                 segments.push(CompiledSegment {
                                     t_start: s,
                                     t_end: e,
@@ -512,6 +556,7 @@ impl SceneEvaluator {
                                         looped: *looped,
                                         clip_in: *clip_in,
                                         clip_out: *clip_out,
+                                        base_xz,
                                         mirror: *mirror,
                                         hand_pose: *hand_pose,
                                     },
@@ -538,10 +583,17 @@ impl SceneEvaluator {
                         );
                         let end_sample = resolved_clip.sample(end_t, *looped);
                         let mut end_pose = end_sample;
+                        let xz_scale = match &rig {
+                            ActorRigKind::NativeGltf(native) => {
+                                (native.hip_height / resolved_clip.normalized_hip_y.max(0.5))
+                                    * native.mesh_scale
+                            }
+                            ActorRigKind::Procedural { .. } => scale,
+                        };
                         let delta_xz = Vec3::new(
-                            end_sample.root_pos.x * scale,
+                            end_sample.root_pos.x * xz_scale,
                             0.0,
-                            end_sample.root_pos.z * scale,
+                            end_sample.root_pos.z * xz_scale,
                         );
                         if *root == RootMode::KeepXz {
                             accum_xz += delta_xz;
@@ -714,22 +766,26 @@ impl SceneEvaluator {
             .collect();
 
         // Second pass: apply optional `look_at(target)` head gaze tracking onto native glTF rigs
-        let actor_anchors: HashMap<String, Vec3> = actors
-            .iter()
-            .map(|a| (a.name.clone(), a.anchor_pos(Anchor::Head)))
-            .collect();
-        for (idx, a) in self.actors.iter().enumerate() {
-            if let (Some(ref target_ref), ActorRigKind::NativeGltf(ref native)) =
-                (&a.look_at, &a.rig)
-            {
-                let target_pt = match target_ref {
-                    TargetRef::ActorAnchor { actor, .. } => actor_anchors
-                        .get(actor)
-                        .copied()
-                        .unwrap_or(Vec3::new(0.0, 1.5, 0.0)),
-                    TargetRef::Point(p) => *p,
-                };
-                apply_native_head_look_at(native, target_pt, &mut bone_palette, &mut actors[idx]);
+        if self.actors.iter().any(|a| a.look_at.is_some()) {
+            for (idx, a) in self.actors.iter().enumerate() {
+                if let (Some(ref target_ref), ActorRigKind::NativeGltf(ref native)) =
+                    (&a.look_at, &a.rig)
+                {
+                    let target_pt = match target_ref {
+                        TargetRef::ActorAnchor { actor, anchor } => actors
+                            .iter()
+                            .find(|act| act.name == *actor)
+                            .map(|act| act.anchor_pos(*anchor))
+                            .unwrap_or(Vec3::new(0.0, 1.5, 0.0)),
+                        TargetRef::Point(p) => *p,
+                    };
+                    apply_native_head_look_at(
+                        native,
+                        target_pt,
+                        &mut bone_palette,
+                        &mut actors[idx],
+                    );
+                }
             }
         }
 
@@ -1095,7 +1151,7 @@ fn eval_native_retargeted_clip(
         }
     }
 
-    let desired_lift = (pose.root_pos.y - clip.normalized_hip_y).max(0.0) * s;
+    let desired_lift = origin.y + (pose.root_pos.y - clip.normalized_hip_y).max(0.0) * s;
     let mut min_sole_y = f32::MAX;
     for (j, wm) in world_mats.iter().enumerate() {
         if matches!(native.mapped_humanoid[j], Some(Bone::LFoot | Bone::RFoot)) {
@@ -1277,9 +1333,15 @@ fn apply_native_foot_ik(native: &NativeGltfRig, world_mats: &mut [Mat4], lock: &
         let th_pos = world_mats[th].w_axis.truncate();
         let sh_pos = world_mats[sh].w_axis.truncate();
         let ft_pos = world_mats[ft].w_axis.truncate();
-        let desired_ft = ft_pos.lerp(target, w);
+        let raw_err = (target - ft_pos).length();
+        let err_fade = 1.0 - smoothstep(0.24, 0.42, raw_err);
+        let eff_w = w * err_fade;
+        if eff_w <= 0.01 {
+            continue;
+        }
+        let desired_ft = ft_pos.lerp(target, eff_w);
         let err = (desired_ft - ft_pos).length();
-        if !(1e-4..=0.35).contains(&err) {
+        if err < 1e-4 {
             continue;
         }
 
@@ -1335,6 +1397,7 @@ fn eval_native_segment_at(
             looped,
             clip_in,
             clip_out,
+            base_xz,
             mirror,
             hand_pose,
         } => {
@@ -1355,30 +1418,38 @@ fn eval_native_segment_at(
                     native.rest_r[j],
                     native.rest_s[j],
                 );
-                let eff_pose = effective_finger_pose(
-                    native,
-                    j,
-                    *hand_pose,
-                    a.grip_right_fist,
-                    a.grip_left_fist,
-                );
-                if eff_pose != HandPose::Relaxed && native.is_finger[j] {
-                    rt = (native.rest_r[j] * native.finger_pose_rot(j, eff_pose)).normalize();
+                // When mirroring, apply finger poses AFTER mirroring so a weapon-hand fist never leaks to the opposite hand
+                if !*mirror {
+                    let eff_pose = effective_finger_pose(
+                        native,
+                        j,
+                        *hand_pose,
+                        a.grip_right_fist,
+                        a.grip_left_fist,
+                    );
+                    if eff_pose != HandPose::Relaxed && native.is_finger[j] {
+                        rt = (native.rest_r[j] * native.finger_pose_rot(j, eff_pose)).normalize();
+                    }
                 }
-                let mut tr_use = if j == 0 || j == native.hip_joint {
+                let tr_use = if j == 0 || j == native.hip_joint {
                     tr
                 } else {
                     native.rest_t[j]
                 };
-                if *root == RootMode::InPlace && (j == 0 || j == native.hip_joint) {
-                    tr_use.x = native.rest_t[j].x;
-                    tr_use.z = native.rest_t[j].z;
-                }
                 let local = Mat4::from_scale_rotation_translation(sc, rt, tr_use);
                 local_world[j] = match native.parent[j] {
                     Some(p) => local_world[p] * local,
                     None => local,
                 };
+            }
+
+            // Clamp horizontal XZ drift in character Y-up space (never touching vertical hip height!)
+            if *root == RootMode::InPlace {
+                let hip_p = local_world[native.hip_joint].w_axis.truncate();
+                for m in &mut local_world {
+                    m.w_axis.x -= hip_p.x;
+                    m.w_axis.z -= hip_p.z;
+                }
             }
 
             if *mirror {
@@ -1428,9 +1499,17 @@ fn eval_native_segment_at(
                 local_world = mir_local;
             }
 
+            let base_shift = if *root == RootMode::KeepXz {
+                Quat::from_rotation_y(a.yaw_rad) * *base_xz
+            } else {
+                Vec3::ZERO
+            };
             let mut world_mats = vec![Mat4::IDENTITY; native.joint_count];
             for j in 0..native.joint_count {
-                world_mats[j] = actor_xform * local_world[j];
+                let mut m = actor_xform * local_world[j];
+                m.w_axis.x += base_shift.x;
+                m.w_axis.z += base_shift.z;
+                world_mats[j] = m;
             }
             world_mats
         }
@@ -1519,13 +1598,23 @@ fn eval_native_segment_at(
                 let mut world_mats = vec![Mat4::IDENTITY; native.joint_count];
                 let sample_t = sample_window_time(local_t, 0.0, None, gwalk.duration, true);
                 for &j in &native.eval_order {
-                    let (tr, rt, sc) = gwalk.sample_joint(
+                    let (tr, mut rt, sc) = gwalk.sample_joint(
                         j,
                         sample_t,
                         native.rest_t[j],
                         native.rest_r[j],
                         native.rest_s[j],
                     );
+                    let eff_pose = effective_finger_pose(
+                        native,
+                        j,
+                        HandPose::Relaxed,
+                        a.grip_right_fist,
+                        a.grip_left_fist,
+                    );
+                    if eff_pose != HandPose::Relaxed && native.is_finger[j] {
+                        rt = (native.rest_r[j] * native.finger_pose_rot(j, eff_pose)).normalize();
+                    }
                     let local = Mat4::from_scale_rotation_translation(sc, rt, tr);
                     world_mats[j] = match native.parent[j] {
                         Some(p) => world_mats[p] * local,

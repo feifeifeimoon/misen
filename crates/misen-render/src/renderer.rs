@@ -13,7 +13,6 @@ struct Uniforms {
     view_proj: [[f32; 4]; 4],
     prev_view_proj: [[f32; 4]; 4],
     view: [[f32; 4]; 4],
-    inv_view_proj: [[f32; 4]; 4],
     light_view_proj: [[f32; 4]; 4],
     cam_pos: [f32; 4],
     light_dir: [f32; 4],
@@ -86,7 +85,6 @@ pub struct HeadlessRenderer {
     normal_tex: wgpu::Texture,
     normal_view: wgpu::TextureView,
     vel_msaa_view: wgpu::TextureView,
-    _vel_tex: wgpu::Texture,
     vel_view: wgpu::TextureView,
 
     clay_out_tex: wgpu::Texture,
@@ -94,6 +92,7 @@ pub struct HeadlessRenderer {
 
     /// Ping-pong A/B staging slots to overlap GPU rendering with CPU readback + FFmpeg encoding
     slots: [StagingSlot; 2],
+    slot_subs: [std::cell::RefCell<Option<wgpu::SubmissionIndex>>; 2],
 }
 
 fn light_dir_from_spec(light: &LightSpec) -> Vec3 {
@@ -307,7 +306,7 @@ impl HeadlessRenderer {
             MSAA_SAMPLES,
             wgpu::TextureUsages::RENDER_ATTACHMENT,
         );
-        let (_vel_tex, vel_view) = make_tex(
+        let (_, vel_view) = make_tex(
             "mrt-vel",
             wgpu::TextureFormat::Rg16Float,
             1,
@@ -867,11 +866,11 @@ impl HeadlessRenderer {
             normal_tex,
             normal_view,
             vel_msaa_view,
-            _vel_tex,
             vel_view,
             clay_out_tex,
             clay_out_view,
             slots,
+            slot_subs: [std::cell::RefCell::new(None), std::cell::RefCell::new(None)],
         })
     }
 
@@ -959,7 +958,6 @@ impl HeadlessRenderer {
         let view = cam.view_matrix();
         let proj = cam.proj_matrix(aspect);
         let view_proj = proj * view;
-        let inv_view_proj = view_proj.inverse();
         let prev_view_proj = prev_cam.proj_matrix(aspect) * prev_cam.view_matrix();
 
         let has_arch = !stage.boxes.is_empty() || !stage.props.is_empty();
@@ -981,7 +979,12 @@ impl HeadlessRenderer {
         }
         let shadow_half = max_span.clamp(4.2, 9.5);
         let light_pos = light_target + light_dir * (shadow_half * 1.9 + 2.0);
-        let light_view = Mat4::look_at_rh(light_pos, light_target, Vec3::Y);
+        let light_up = if light_dir.y.abs() > 0.98 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        let light_view = Mat4::look_at_rh(light_pos, light_target, light_up);
         let light_proj = Mat4::orthographic_rh(
             -shadow_half,
             shadow_half,
@@ -1039,7 +1042,6 @@ impl HeadlessRenderer {
             view_proj: view_proj.to_cols_array_2d(),
             prev_view_proj: prev_view_proj.to_cols_array_2d(),
             view: view.to_cols_array_2d(),
-            inv_view_proj: inv_view_proj.to_cols_array_2d(),
             light_view_proj: light_view_proj.to_cols_array_2d(),
             cam_pos: [
                 cam.eye.x,
@@ -1261,7 +1263,8 @@ impl HeadlessRenderer {
             );
         }
 
-        self.queue.submit(Some(encoder.finish()));
+        let sub_idx = self.queue.submit(Some(encoder.finish()));
+        *self.slot_subs[slot_idx & 1].borrow_mut() = Some(sub_idx);
 
         // Kick off async map immediately so GPU completion overlaps with next submission!
         slot.clay.slice(..).map_async(wgpu::MapMode::Read, |_| {});
@@ -1279,8 +1282,14 @@ impl HeadlessRenderer {
         need_depth: bool,
         need_normal: bool,
     ) -> RenderedTargets {
-        self.device.poll(wgpu::Maintain::Wait);
-        let slot = &self.slots[slot_idx & 1];
+        let idx = slot_idx & 1;
+        if let Some(sub) = self.slot_subs[idx].borrow_mut().take() {
+            self.device
+                .poll(wgpu::Maintain::WaitForSubmissionIndex(sub));
+        } else {
+            self.device.poll(wgpu::Maintain::Wait);
+        }
+        let slot = &self.slots[idx];
 
         let clay = self.unpack_rgba(&slot.clay.slice(..).get_mapped_range());
         slot.clay.unmap();

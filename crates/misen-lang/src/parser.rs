@@ -144,7 +144,7 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, MisenError> {
-        let mut base = self.parse_add()?;
+        let mut base = self.parse_range()?;
         if matches!(self.peek().kind, TokenKind::Pipe) {
             let mut stages = Vec::new();
             while matches!(self.peek().kind, TokenKind::Pipe) {
@@ -158,6 +158,24 @@ impl Parser {
             };
         }
         Ok(base)
+    }
+
+    fn parse_range(&mut self) -> Result<Expr, MisenError> {
+        let first = self.parse_add()?;
+        if matches!(self.peek().kind, TokenKind::DotDot) {
+            let sp = self.advance().span;
+            let second = self.parse_add()?;
+            let a = self.eval_num(&first, sp)?;
+            let b = self.eval_num(&second, sp)?;
+            if matches!(self.peek().kind, TokenKind::DotDot) {
+                let sp2 = self.advance().span;
+                let third = self.parse_add()?;
+                let c = self.eval_num(&third, sp2)?;
+                return Ok(Expr::Range3(a, b, c));
+            }
+            return Ok(Expr::Range2(a, b));
+        }
+        Ok(first)
     }
 
     fn parse_add(&mut self) -> Result<Expr, MisenError> {
@@ -177,10 +195,10 @@ impl Parser {
     }
 
     fn parse_mul(&mut self) -> Result<Expr, MisenError> {
-        let mut lhs = self.parse_range()?;
+        let mut lhs = self.parse_unary()?;
         while matches!(self.peek().kind, TokenKind::Star | TokenKind::Slash) {
             let op = self.advance();
-            let rhs = self.parse_range()?;
+            let rhs = self.parse_unary()?;
             let a = self.eval_num(&lhs, op.span)?;
             let b = self.eval_num(&rhs, op.span)?;
             lhs = Expr::Number(if matches!(op.kind, TokenKind::Star) {
@@ -193,24 +211,6 @@ impl Parser {
             });
         }
         Ok(lhs)
-    }
-
-    fn parse_range(&mut self) -> Result<Expr, MisenError> {
-        let first = self.parse_unary()?;
-        if matches!(self.peek().kind, TokenKind::DotDot) {
-            let sp = self.advance().span;
-            let second = self.parse_unary()?;
-            let a = self.eval_num(&first, sp)?;
-            let b = self.eval_num(&second, sp)?;
-            if matches!(self.peek().kind, TokenKind::DotDot) {
-                let sp2 = self.advance().span;
-                let third = self.parse_unary()?;
-                let c = self.eval_num(&third, sp2)?;
-                return Ok(Expr::Range3(a, b, c));
-            }
-            return Ok(Expr::Range2(a, b));
-        }
-        Ok(first)
     }
 
     fn parse_unary(&mut self) -> Result<Expr, MisenError> {
@@ -446,6 +446,7 @@ impl Parser {
                 for st in &stages {
                     self.apply_actor_op(&mut actor, st)?;
                 }
+                self.consts.remove(lhs);
                 actors.push(actor);
                 Ok(())
             }
@@ -465,7 +466,7 @@ impl Parser {
                     .unwrap_or(0.0);
                 let mut handheld = self.get_kw_num(kw, "shake")?.map(|amp| HandheldSpec {
                     amp,
-                    freq: 1.8,
+                    freq: 1.6,
                 });
                 let mut speed = SpeedRamp::default();
                 let mut movement: Option<CameraMove> = None;
@@ -476,14 +477,18 @@ impl Parser {
                     match st.name.as_str() {
                         "handheld" | "shake" => {
                             self.reject_unknown_kwargs(&st.kw, &["amp", "freq"])?;
-                            let amp = self
-                                .get_kw_num(&st.kw, "amp")?
-                                .or_else(|| st.pos.first().and_then(|(e, sp)| self.eval_num(e, *sp).ok()))
-                                .unwrap_or(0.015);
+                            let amp = if let Some(v) = self.get_kw_num(&st.kw, "amp")? {
+                                v
+                            } else if let Some((e, sp)) = st.pos.first() {
+                                self.eval_num(e, *sp)?
+                            } else {
+                                0.015
+                            };
                             let freq = self.get_kw_num(&st.kw, "freq")?.unwrap_or(1.6);
                             handheld = Some(HandheldSpec { amp, freq });
                         }
                         "speed" => {
+                            self.reject_unknown_kwargs(&st.kw, &[])?;
                             if let Some((e, sp)) = st.pos.first() {
                                 speed = self.eval_speed(e, *sp)?;
                             } else {
@@ -496,6 +501,13 @@ impl Parser {
                         }
                         "cut" => {
                             self.reject_unknown_kwargs(&st.kw, &["dur"])?;
+                            if cut_span.is_some() {
+                                return Err(self.err(
+                                    st.span,
+                                    format!("shot '{lhs}' defines multiple cut/dissolve timing ops"),
+                                    Some("use only one cut(...) or dissolve(...) per shot"),
+                                ));
+                            }
                             if let Some(dur) = self.get_kw_num(&st.kw, "dur")? {
                                 let t0 = *shot_cursor;
                                 let t1 = t0 + dur;
@@ -516,6 +528,13 @@ impl Parser {
                         }
                         "dissolve" => {
                             self.reject_unknown_kwargs(&st.kw, &["dur", "over"])?;
+                            if cut_span.is_some() {
+                                return Err(self.err(
+                                    st.span,
+                                    format!("shot '{lhs}' defines multiple cut/dissolve timing ops"),
+                                    Some("use only one cut(...) or dissolve(...) per shot"),
+                                ));
+                            }
                             let dur = self
                                 .get_kw_num(&st.kw, "dur")?
                                 .ok_or_else(|| self.err(st.span, "dissolve(...) requires dur=", None))?;
@@ -528,18 +547,24 @@ impl Parser {
                         }
                         "fade_in" => {
                             self.reject_unknown_kwargs(&st.kw, &["dur"])?;
-                            let d = self
-                                .get_kw_num(&st.kw, "dur")?
-                                .or_else(|| st.pos.first().and_then(|(e, sp)| self.eval_num(e, *sp).ok()))
-                                .unwrap_or(0.4);
+                            let d = if let Some(v) = self.get_kw_num(&st.kw, "dur")? {
+                                v
+                            } else if let Some((e, sp)) = st.pos.first() {
+                                self.eval_num(e, *sp)?
+                            } else {
+                                0.4
+                            };
                             transition.fade_in = d.max(0.0);
                         }
                         "fade_out" => {
                             self.reject_unknown_kwargs(&st.kw, &["dur"])?;
-                            let d = self
-                                .get_kw_num(&st.kw, "dur")?
-                                .or_else(|| st.pos.first().and_then(|(e, sp)| self.eval_num(e, *sp).ok()))
-                                .unwrap_or(0.4);
+                            let d = if let Some(v) = self.get_kw_num(&st.kw, "dur")? {
+                                v
+                            } else if let Some((e, sp)) = st.pos.first() {
+                                self.eval_num(e, *sp)?
+                            } else {
+                                0.4
+                            };
                             transition.fade_out = d.max(0.0);
                         }
                         _ => {
@@ -832,6 +857,7 @@ impl Parser {
                 Ok(())
             }
             "face" => {
+                self.reject_unknown_kwargs(&st.kw, &[])?;
                 let target = st.pos.first().ok_or_else(|| {
                     self.err(
                         st.span,
@@ -843,6 +869,7 @@ impl Parser {
                 Ok(())
             }
             "look_at" => {
+                self.reject_unknown_kwargs(&st.kw, &[])?;
                 let target = st.pos.first().ok_or_else(|| {
                     self.err(
                         st.span,
@@ -854,7 +881,7 @@ impl Parser {
                 Ok(())
             }
             "wear" => {
-                self.reject_unknown_kwargs(&st.kw, &["grey", "stiffness", "length"])?;
+                self.reject_unknown_kwargs(&st.kw, &["grey", "color", "stiffness", "length"])?;
                 let raw_kind = self
                     .get_pos_str(&st.pos, 0)
                     .or_else(|| self.get_pos_ident(&st.pos, 0))
@@ -862,7 +889,7 @@ impl Parser {
                         self.err(
                             st.span,
                             "wear(...) requires a garment preset name: cloak, skirt, or ribbon",
-                            Some("example: | wear(\"cloak\", grey=0.72)"),
+                            Some("example: | wear(\"cloak\", color=\"crimson\")"),
                         )
                     })?;
                 let kind = match raw_kind.as_str() {
@@ -880,6 +907,9 @@ impl Parser {
                 let mut g = GarmentSpec::with_defaults(kind);
                 if let Some(v) = self.get_kw_num(&st.kw, "grey")? {
                     g.grey = v.clamp(0.08, 0.98);
+                }
+                if let Some(rgb) = self.get_kw_color(&st.kw, "color")? {
+                    g.color = Some(rgb);
                 }
                 if let Some(v) = self.get_kw_num(&st.kw, "stiffness")? {
                     g.stiffness = v.clamp(0.2, 4.0);
@@ -975,7 +1005,12 @@ impl Parser {
                     )
                 })?;
                 let dur = self.get_kw_num(&st.kw, "dur")?.unwrap_or(2.0).max(0.05);
-                let t_start = self.get_kw_num(&st.kw, "t")?;
+                let t_start =
+                    if self.get_kw_ident_or_str(&st.kw, "t").as_deref() == Some("auto") {
+                        None
+                    } else {
+                        self.get_kw_num(&st.kw, "t")?
+                    };
                 let blend = self
                     .get_kw_num(&st.kw, "blend")?
                     .unwrap_or(0.2)
@@ -1037,29 +1072,27 @@ impl Parser {
             }
             "hold" => {
                 self.reject_unknown_kwargs(&st.kw, &["dur"])?;
-                let dur = self
-                    .get_kw_num(&st.kw, "dur")?
-                    .or_else(|| {
-                        st.pos
-                            .first()
-                            .and_then(|(e, sp)| self.eval_num(e, *sp).ok())
-                    })
-                    .unwrap_or(1.0)
-                    .max(0.05);
+                let dur = if let Some(v) = self.get_kw_num(&st.kw, "dur")? {
+                    v
+                } else if let Some((e, sp)) = st.pos.first() {
+                    self.eval_num(e, *sp)?
+                } else {
+                    1.0
+                }
+                .max(0.05);
                 actor.timeline.push(ActorOp::Hold { dur });
                 Ok(())
             }
             "wait" => {
                 self.reject_unknown_kwargs(&st.kw, &["dur"])?;
-                let dur = self
-                    .get_kw_num(&st.kw, "dur")?
-                    .or_else(|| {
-                        st.pos
-                            .first()
-                            .and_then(|(e, sp)| self.eval_num(e, *sp).ok())
-                    })
-                    .unwrap_or(1.0)
-                    .max(0.05);
+                let dur = if let Some(v) = self.get_kw_num(&st.kw, "dur")? {
+                    v
+                } else if let Some((e, sp)) = st.pos.first() {
+                    self.eval_num(e, *sp)?
+                } else {
+                    1.0
+                }
+                .max(0.05);
                 actor.timeline.push(ActorOp::Wait { dur });
                 Ok(())
             }
@@ -1088,7 +1121,7 @@ impl Parser {
                 st.span,
                 format!("unknown actor operator '{other}'"),
                 Some(
-                    "valid actor ops: place, face, look_at, equip, tint, act, hold, wait, move_to",
+                    "valid actor ops: place, face, look_at, wear, equip, tint, act, hold, wait, move_to",
                 ),
             )),
         }
@@ -1506,6 +1539,48 @@ impl Parser {
         }
     }
 
+    fn get_kw_color(
+        &self,
+        kw: &[(String, Expr, Span)],
+        name: &str,
+    ) -> Result<Option<[f32; 3]>, MisenError> {
+        let Some((expr, sp)) = self.get_kw_expr(kw, name) else {
+            return Ok(None);
+        };
+        match expr {
+            Expr::Tuple(elems) if elems.len() == 3 => {
+                let r = self.eval_num(&elems[0], sp)?;
+                let g = self.eval_num(&elems[1], sp)?;
+                let b = self.eval_num(&elems[2], sp)?;
+                let scale = if r > 1.0 || g > 1.0 || b > 1.0 {
+                    1.0 / 255.0
+                } else {
+                    1.0
+                };
+                Ok(Some([
+                    (r * scale).clamp(0.02, 0.98),
+                    (g * scale).clamp(0.02, 0.98),
+                    (b * scale).clamp(0.02, 0.98),
+                ]))
+            }
+            Expr::Ident(s) | Expr::String(s) => {
+                let parsed = parse_color_name_or_hex(s).ok_or_else(|| {
+                    self.err(
+                        sp,
+                        format!("invalid color '{s}'"),
+                        Some("use hex like \"#c83e4d\", RGB tuple (0.78, 0.24, 0.30), or preset name (crimson, teal, indigo, emerald, gold, plum, ivory, charcoal)"),
+                    )
+                })?;
+                Ok(Some(parsed))
+            }
+            _ => Err(self.err(
+                sp,
+                format!("'{name}' expects a hex string, color name, or (r, g, b) tuple"),
+                Some("example: color=\"#c83e4d\" or color=crimson or color=(0.76, 0.16, 0.20)"),
+            )),
+        }
+    }
+
     fn get_kw_bool(
         &self,
         kw: &[(String, Expr, Span)],
@@ -1555,4 +1630,54 @@ impl Parser {
         }
         Ok(())
     }
+}
+
+fn parse_color_name_or_hex(raw: &str) -> Option<[f32; 3]> {
+    let trimmed = raw.trim();
+    if let Some(hex) = trimmed.strip_prefix('#') {
+        return parse_hex_rgb(hex);
+    }
+    match trimmed.to_ascii_lowercase().as_str() {
+        "crimson" | "red" => Some([0.58, 0.17, 0.19]),
+        "scarlet" | "vermilion" => Some([0.68, 0.19, 0.15]),
+        "rose" | "coral" => Some([0.68, 0.30, 0.34]),
+        "teal" | "cyan" => Some([0.10, 0.38, 0.48]),
+        "indigo" | "navy" => Some([0.15, 0.21, 0.40]),
+        "cobalt" | "blue" => Some([0.16, 0.32, 0.58]),
+        "emerald" | "jade" | "green" => Some([0.13, 0.39, 0.29]),
+        "gold" | "ochre" | "yellow" => Some([0.68, 0.50, 0.19]),
+        "amber" | "orange" => Some([0.70, 0.34, 0.14]),
+        "plum" | "violet" | "purple" => Some([0.36, 0.18, 0.42]),
+        "ivory" | "cream" => Some([0.84, 0.80, 0.73]),
+        "charcoal" | "ink" | "black" => Some([0.14, 0.15, 0.17]),
+        "silver" | "white" => Some([0.82, 0.83, 0.85]),
+        other => parse_hex_rgb(other),
+    }
+}
+
+fn parse_hex_rgb(hex: &str) -> Option<[f32; 3]> {
+    if !hex.is_ascii() {
+        return None;
+    }
+    let bytes = hex.as_bytes();
+    let (r, g, b) = match bytes.len() {
+        3 => {
+            let r = u8::from_str_radix(&hex[0..1], 16).ok()?;
+            let g = u8::from_str_radix(&hex[1..2], 16).ok()?;
+            let b = u8::from_str_radix(&hex[2..3], 16).ok()?;
+            ((r << 4) | r, (g << 4) | g, (b << 4) | b)
+        }
+        6 => {
+            let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+            (r, g, b)
+        }
+        _ => return None,
+    };
+    Some([
+        (r as f32 / 255.0).clamp(0.02, 0.98),
+        (g as f32 / 255.0).clamp(0.02, 0.98),
+        (b as f32 / 255.0).clamp(0.02, 0.98),
+    ])
 }

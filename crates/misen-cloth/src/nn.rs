@@ -232,33 +232,43 @@ impl NedoWeights {
                 .map_err(|bad: Vec<f32>| format!("expected {N} elements, got {}", bad.len()))
         }
 
+        fn expect_vec(v: Vec<f32>, expected: usize, name: &str) -> Result<Vec<f32>, String> {
+            if v.len() != expected {
+                return Err(format!(
+                    "tensor {name}: expected {expected} elements, got {}",
+                    v.len()
+                ));
+            }
+            Ok(v)
+        }
+
         let mut it = tensors.into_iter();
         let mut next = || it.next().unwrap();
 
         Ok(Self {
-            enc0_w: next(),
+            enc0_w: expect_vec(next(), WIDTH * 9, "enc0_w")?,
             enc0_b: to_arr(next())?,
-            enc2_w: next(),
+            enc2_w: expect_vec(next(), WIDTH * WIDTH, "enc2_w")?,
             enc2_b: to_arr(next())?,
             ln1_w: to_arr(next())?,
             ln1_b: to_arr(next())?,
-            proj_w: next(),
+            proj_w: expect_vec(next(), WIDTH * WIDTH, "proj_w")?,
             proj_b: to_arr(next())?,
             ln2_w: to_arr(next())?,
             ln2_b: to_arr(next())?,
-            mlp0_w: next(),
+            mlp0_w: expect_vec(next(), MLP_HIDDEN * WIDTH, "mlp0_w")?,
             mlp0_b: to_arr(next())?,
-            mlp2_w: next(),
+            mlp2_w: expect_vec(next(), WIDTH * MLP_HIDDEN, "mlp2_w")?,
             mlp2_b: to_arr(next())?,
             out_ln_w: to_arr(next())?,
             out_ln_b: to_arr(next())?,
-            dir0_w: next(),
+            dir0_w: expect_vec(next(), WIDTH * WIDTH, "dir0_w")?,
             dir0_b: to_arr(next())?,
-            dir2_w: next(),
+            dir2_w: expect_vec(next(), 3 * WIDTH, "dir2_w")?,
             dir2_b: to_arr(next())?,
-            scale0_w: next(),
+            scale0_w: expect_vec(next(), WIDTH * WIDTH, "scale0_w")?,
             scale0_b: to_arr(next())?,
-            scale2_w: next(),
+            scale2_w: expect_vec(next(), 3 * WIDTH, "scale2_w")?,
             scale2_b: to_arr(next())?,
         })
     }
@@ -295,6 +305,7 @@ impl NedoWeights {
 pub struct NedoWorkspace {
     hidden: Vec<[f32; WIDTH]>,
     normed: Vec<[f32; WIDTH]>,
+    directions: Vec<Vec3>,
 }
 
 impl NedoWorkspace {
@@ -302,6 +313,7 @@ impl NedoWorkspace {
         Self {
             hidden: vec![[0.0; WIDTH]; num_vertices],
             normed: vec![[0.0; WIDTH]; num_vertices],
+            directions: vec![Vec3::ZERO; num_vertices],
         }
     }
 
@@ -309,8 +321,18 @@ impl NedoWorkspace {
         if self.hidden.len() != n {
             self.hidden.resize(n, [0.0; WIDTH]);
             self.normed.resize(n, [0.0; WIDTH]);
+            self.directions.resize(n, Vec3::ZERO);
         }
     }
+}
+
+fn cached_cpu_threads() -> usize {
+    static CPUS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CPUS.get_or_init(|| {
+        std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(1)
+    })
 }
 
 /// Compute `free_rms` matching `nedo/nn/network.py`.
@@ -395,11 +417,8 @@ pub fn nedo_forward(
     );
     let inv_u_scale = Vec3::ONE / u_scale;
 
-    // 2. Input encoder: 9 -> 96 (SiLU) -> 96 (parallelized across CPU cores via std::thread::scope)
-    let workers = std::thread::available_parallelism()
-        .map(|p| p.get())
-        .unwrap_or(1)
-        .min((n / 64).max(1));
+    // 2. Input encoder: 9 -> 96 (SiLU) -> 96 (parallelized across cached CPU cores)
+    let workers = cached_cpu_threads().min((n / 64).max(1));
 
     if workers <= 1 {
         let mut tmp96 = [0.0f32; WIDTH];
@@ -474,7 +493,7 @@ pub fn nedo_forward(
 
     // 3. MeanGraphBlock: neighbor_mean -> projection -> residual -> LN2 -> MLP(96->384->96) -> residual -> out_ln
     let mut global_mean = [0.0f32; WIDTH];
-    let mut directions = vec![Vec3::ZERO; n];
+    let directions = &mut ws.directions;
 
     if workers <= 1 {
         let mut mean_buf = [0.0f32; WIDTH];

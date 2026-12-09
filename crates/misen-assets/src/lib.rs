@@ -307,6 +307,7 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
+    #[cfg(feature = "bundled-assets")]
     #[test]
     fn manifest_contains_core_cc0_assets_and_glb_under_budget() {
         let glb = bundled_mannequin_glb().expect("bundled CC0 male mannequin GLB present");

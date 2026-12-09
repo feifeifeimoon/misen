@@ -332,6 +332,8 @@ pub enum GarmentKind {
 pub struct GarmentSpec {
     pub kind: GarmentKind,
     pub grey: f32,
+    #[serde(default)]
+    pub color: Option<[f32; 3]>,
     pub stiffness: f32,
     pub length: f32,
 }
@@ -342,22 +344,29 @@ impl GarmentSpec {
             GarmentKind::Cloak => Self {
                 kind,
                 grey: 0.72,
+                color: None,
                 stiffness: 1.0,
                 length: 1.0,
             },
             GarmentKind::Skirt => Self {
                 kind,
                 grey: 0.82,
+                color: None,
                 stiffness: 1.0,
                 length: 1.0,
             },
             GarmentKind::Ribbon => Self {
                 kind,
                 grey: 0.65,
+                color: None,
                 stiffness: 0.8,
                 length: 1.0,
             },
         }
+    }
+
+    pub fn resolved_color(&self) -> [f32; 3] {
+        self.color.unwrap_or([self.grey, self.grey, self.grey])
     }
 }
 
