@@ -14,7 +14,7 @@
 
 [![CI](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml/badge.svg)](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/misen-3d.svg?logo=npm)](https://www.npmjs.com/package/misen-3d)
-[![Rust](https://img.shields.io/badge/rust-1.82%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Binary Size](https://img.shields.io/badge/single%20binary-8.84%20MB-brightgreen.svg)](#benchmarks)
 [![Rendering](https://img.shields.io/badge/backend-wgpu%20(Vulkan%2FMetal%2FDX12)-purple.svg)](https://wgpu.rs)
@@ -237,7 +237,7 @@ Measured on an **Intel UHD Graphics 630** integrated GPU (Vulkan, Windows 11, Re
 
 ## Build from Source
 
-- **Rust 1.82+** (`cargo`)
+- **Rust 1.85+** (`cargo`)
 - A Vulkan, Metal, or DX12 GPU (integrated GPUs and software fallback adapters work; `--glb` and `check` need no GPU)
 - **FFmpeg** on `PATH` (only required for `.mp4` export; `--sheet` PNGs and `--glb` need no FFmpeg)
 

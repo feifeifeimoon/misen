@@ -5,11 +5,45 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
 
 jobs:
+  msrv:
+    name: MSRV (Rust 1.85)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install MSRV toolchain
+        uses: dtolnay/rust-toolchain@1.85.0
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv-1.85
+
+      - name: Check workspace on MSRV
+        run: cargo check --workspace --all-targets --locked
+
+  audit:
+    name: License & Advisory Audit (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Run cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check --locked
+
   check-and-test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -36,35 +70,50 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Cache Cargo registry & build
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install Vulkan software driver (Linux headless GPU)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
-
-      - name: Check formatting (Linux)
+      - name: Check formatting (Linux, fail fast)
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
 
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Vulkan software driver & FFmpeg (Linux headless GPU + MP4)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 ffmpeg
+
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Test workspace
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
-      - name: Smoke test zero-install npm launcher
+      - name: Smoke test 4-pass FFmpeg MP4 export (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          ./target/debug/misen render -o /tmp/misen-ci-4pass --passes clay,depth,normal,pose --size 320x180 --fps 15 <<'EOF'
+          stage = cyclorama(grey=0.84) | aspect(16:9) | light(preset=studio)
+          hero  = mannequin("female", at=(0, 0, 0)) | act("baduanjin", dur=0.4, root=in_place, hand_pose=dance)
+          shot1 = cam(lens=58) | orbit((0, 1.04, 0), r=6.0, yaw=4..12, h=1.04) | cut(dur=0.4)
+          EOF
+          for f in clay.mp4 depth.mp4 normal.mp4 pose.mp4; do
+            test -s "/tmp/misen-ci-4pass/$f"
+          done
+          ls -lh /tmp/misen-ci-4pass
+
+      - name: Setup Node.js for npm launcher check
         uses: actions/setup-node@v7
         with:
           node-version: 24
 
-      - name: Verify npm launcher stdin passthrough
+      - name: Verify npm launcher syntax, packaging & stdin passthrough
         shell: bash
         env:
           MISEN_BIN: ${{ matrix.bin }}
         run: |
+          node -c npm/misen/bin/misen.js
+          (cd npm/misen && npm pack --dry-run)
           node npm/misen/bin/misen.js --version
           node npm/misen/bin/misen.js check --strict <<'EOF'
           stage = cyclorama(grey=0.84) | aspect(16:9) | light(preset=studio)

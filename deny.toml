@@ -1,3 +1,8 @@
+[advisories]
+unmaintained = "workspace"
+yanked = "warn"
+ignore = []
+
 [licenses]
 allow = [
     "MIT",
@@ -8,4 +13,13 @@ allow = [
     "Zlib",
     "Unicode-3.0",
     "CC0-1.0",
+    "MPL-2.0", # option-ext (transitive dep of dirs)
 ]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

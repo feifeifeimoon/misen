@@ -14,7 +14,7 @@
 
 [![CI](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml/badge.svg)](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/misen-3d.svg?logo=npm)](https://www.npmjs.com/package/misen-3d)
-[![Rust](https://img.shields.io/badge/rust-1.82%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#开源协议)
 [![Binary Size](https://img.shields.io/badge/single%20binary-8.84%20MB-brightgreen.svg)](#性能测试)
 [![Rendering](https://img.shields.io/badge/backend-wgpu%20(Vulkan%2FMetal%2FDX12)-purple.svg)](https://wgpu.rs)
@@ -239,7 +239,7 @@ Misen 内置了 Agent Skill（[`skills/misen/SKILL.md`](skills/misen/SKILL.md)�
 
 ## 从源码编译
 
-- **Rust 1.82+**（`cargo`）
+- **Rust 1.85+**（`cargo`）
 - 支持 Vulkan / Metal / DX12 的显卡（核显或软件回退均可运行；`--glb` 与 `check` 无需显卡）
 - **FFmpeg**（仅导出 `.mp4` 视频时需要；导出 `--sheet` 预览图与 `--glb` 无需 FFmpeg）
 
