@@ -7,9 +7,9 @@ license.workspace = true
 description = "Headless dual-buffered single-pass MRT wgpu clay/depth/normal/pose renderer"
 
 [dependencies]
-misen-cloth = { path = "../misen-cloth" }
-misen-core = { path = "../misen-core" }
-misen-rig = { path = "../misen-rig" }
+misen-cloth = { workspace = true }
+misen-core = { workspace = true }
+misen-rig = { workspace = true }
 bytemuck = { workspace = true }
 glam = { workspace = true }
 png = { workspace = true }
@@ -19,7 +19,7 @@ serde_json = { workspace = true }
 wgpu = { workspace = true }
 
 [dev-dependencies]
-misen-lang = { path = "../misen-lang" }
+misen-lang = { workspace = true }
 
 [lints]
 workspace = true

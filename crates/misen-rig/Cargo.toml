@@ -7,8 +7,8 @@ license.workspace = true
 description = "24-bone Humanoid skeleton, BVH/glTF retargeting, blending, 2-bone IK, and CPU diagnostics"
 
 [dependencies]
-misen-assets = { path = "../misen-assets" }
-misen-core = { path = "../misen-core" }
+misen-assets = { workspace = true }
+misen-core = { workspace = true }
 bytemuck = { workspace = true }
 glam = { workspace = true }
 gltf = { workspace = true }

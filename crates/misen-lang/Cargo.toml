@@ -7,7 +7,7 @@ license.workspace = true
 description = "Misen-Pipe cinematography DSL lexer, parser, validator, and GBNF grammar"
 
 [dependencies]
-misen-core = { path = "../misen-core" }
+misen-core = { workspace = true }
 glam = { workspace = true }
 
 [lints]

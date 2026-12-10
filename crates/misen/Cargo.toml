@@ -15,10 +15,10 @@ name = "misen"
 path = "src/main.rs"
 
 [dependencies]
-misen-core = { path = "../misen-core" }
-misen-lang = { path = "../misen-lang" }
-misen-rig = { path = "../misen-rig" }
-misen-render = { path = "../misen-render" }
+misen-core = { workspace = true }
+misen-lang = { workspace = true }
+misen-rig = { workspace = true }
+misen-render = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

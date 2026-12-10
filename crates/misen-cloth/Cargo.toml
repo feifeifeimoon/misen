@@ -8,8 +8,8 @@ description = "NeDO (Neural Deformable Optimizer) 114K-parameter cloth solver fo
 
 [dependencies]
 glam = { workspace = true }
-misen-core = { path = "../misen-core" }
-misen-rig = { path = "../misen-rig" }
+misen-core = { workspace = true }
+misen-rig = { workspace = true }
 
 [lints]
 workspace = true

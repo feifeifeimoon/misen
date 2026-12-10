@@ -21,6 +21,12 @@ keywords = ["3d", "previz", "storyboard", "wgpu", "controlnet"]
 categories = ["graphics", "rendering", "command-line-utilities"]
 
 [workspace.dependencies]
+misen-assets = { version = "0.2.0", path = "crates/misen-assets" }
+misen-cloth = { version = "0.2.0", path = "crates/misen-cloth" }
+misen-core = { version = "0.2.0", path = "crates/misen-core" }
+misen-lang = { version = "0.2.0", path = "crates/misen-lang" }
+misen-render = { version = "0.2.0", path = "crates/misen-render" }
+misen-rig = { version = "0.2.0", path = "crates/misen-rig" }
 bytemuck = { version = "1.21", features = ["derive"] }
 clap = { version = "4.5", features = ["derive"] }
 dirs = "6"

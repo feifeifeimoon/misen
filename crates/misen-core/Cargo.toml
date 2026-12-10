@@ -7,7 +7,7 @@ license.workspace = true
 description = "Core StageIR, cinematography camera math, and asset registry for Misen"
 
 [dependencies]
-misen-assets = { path = "../misen-assets" }
+misen-assets = { workspace = true }
 dirs = { workspace = true }
 glam = { workspace = true }
 serde = { workspace = true }
