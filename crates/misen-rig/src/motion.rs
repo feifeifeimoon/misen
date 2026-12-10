@@ -402,30 +402,48 @@ impl SceneEvaluator {
         let mut resolved_pos: HashMap<String, Vec3> = HashMap::new();
         let mut resolved_yaw: HashMap<String, f32> = HashMap::new();
 
-        // Pass 1: resolve positions (and initial explicit yaws)
+        // Pass 1: resolve positions (and initial explicit yaws) in topological order so forward
+        // `place(...)` references (e.g. hero placed relative to a later-declared actor) resolve cleanly.
         for a in &ir.actors {
-            let mut pos = a.at;
-            if let Some(ref place) = a.place {
-                if let Some((side, ref target_name)) = place.relation {
-                    let tp = resolved_pos.get(target_name).copied().unwrap_or(Vec3::ZERO);
-                    let ty = resolved_yaw
-                        .get(target_name)
-                        .copied()
-                        .unwrap_or(0.0)
-                        .to_radians();
-                    let fwd = Vec3::new(ty.sin(), 0.0, ty.cos());
-                    let right = Vec3::new(ty.cos(), 0.0, -ty.sin());
-                    let dir = match side {
-                        RelationSide::FrontOf => fwd,
-                        RelationSide::Behind => -fwd,
-                        RelationSide::RightOf => right,
-                        RelationSide::LeftOf => -right,
-                    };
-                    pos = tp + dir * place.dist;
+            resolved_yaw.insert(a.name.clone(), a.yaw_deg);
+            if a.place.as_ref().and_then(|p| p.relation.as_ref()).is_none() {
+                resolved_pos.insert(a.name.clone(), a.at);
+            }
+        }
+        for _ in 0..ir.actors.len() {
+            let mut progressed = false;
+            for a in &ir.actors {
+                if resolved_pos.contains_key(&a.name) {
+                    continue;
+                }
+                if let Some(ref place) = a.place {
+                    if let Some((side, ref target_name)) = place.relation {
+                        if let Some(&tp) = resolved_pos.get(target_name) {
+                            let ty = resolved_yaw
+                                .get(target_name)
+                                .copied()
+                                .unwrap_or(0.0)
+                                .to_radians();
+                            let fwd = Vec3::new(ty.sin(), 0.0, ty.cos());
+                            let right = Vec3::new(ty.cos(), 0.0, -ty.sin());
+                            let dir = match side {
+                                RelationSide::FrontOf => fwd,
+                                RelationSide::Behind => -fwd,
+                                RelationSide::RightOf => right,
+                                RelationSide::LeftOf => -right,
+                            };
+                            resolved_pos.insert(a.name.clone(), tp + dir * place.dist);
+                            progressed = true;
+                        }
+                    }
                 }
             }
-            resolved_pos.insert(a.name.clone(), pos);
-            resolved_yaw.insert(a.name.clone(), a.yaw_deg);
+            if !progressed {
+                break;
+            }
+        }
+        for a in &ir.actors {
+            resolved_pos.entry(a.name.clone()).or_insert(a.at);
         }
 
         // Pass 2: resolve `face(...)` yaws after all actor positions exist (supports forward refs)
@@ -923,6 +941,24 @@ impl SceneEvaluator {
                         Some(p) => blended[p] * local_m,
                         None => local_m,
                     };
+                }
+                // Prevent crossfade leg-arc dip from pushing feet below the lower of the two source clips
+                let min_foot_y = |mats: &[Mat4]| -> f32 {
+                    mats.iter()
+                        .enumerate()
+                        .filter(|(j, _)| {
+                            matches!(native.mapped_humanoid[*j], Some(Bone::LFoot | Bone::RFoot))
+                        })
+                        .map(|(_, m)| m.w_axis.y)
+                        .fold(f32::MAX, f32::min)
+                };
+                let floor_y = min_foot_y(&prev_mats).min(min_foot_y(&cur_mats));
+                let blend_y = min_foot_y(&blended);
+                if floor_y.is_finite() && blend_y.is_finite() && blend_y < floor_y {
+                    let lift = floor_y - blend_y;
+                    for m in &mut blended {
+                        m.w_axis.y += lift;
+                    }
                 }
                 blended
             } else {

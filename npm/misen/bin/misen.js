@@ -10,9 +10,10 @@ const { spawnSync } = require("node:child_process");
 const pkg = require("../package.json");
 const VERSION = pkg.version;
 const REPO = "feifeifeimoon/misen";
-const BASE_URL =
+const BASE_URL = (
   process.env.MISEN_DOWNLOAD_BASE_URL ||
-  `https://github.com/${REPO}/releases/download/v${VERSION}`;
+  `https://github.com/${REPO}/releases/download/v${VERSION}`
+).replace(/\/+$/, "");
 
 function resolveTarget() {
   const key = `${process.platform}-${process.arch}`;
@@ -64,6 +65,7 @@ function getCacheDir() {
 async function fetchBuffer(url) {
   const res = await fetch(url, {
     redirect: "follow",
+    signal: AbortSignal.timeout(60_000),
     headers: { "User-Agent": `misen-npm/${VERSION}` },
   });
   if (!res.ok) {
@@ -72,24 +74,34 @@ async function fetchBuffer(url) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-async function verifyChecksumIfAvailable(archiveName, data) {
+async function verifyChecksum(archiveName, data) {
+  if (process.env.MISEN_SKIP_CHECKSUM === "1") {
+    return;
+  }
+  const sumsUrl = `${BASE_URL}/SHA256SUMS.txt`;
+  let sumsBuf;
   try {
-    const sumsBuf = await fetchBuffer(`${BASE_URL}/SHA256SUMS.txt`);
-    const lines = sumsBuf.toString("utf8").split(/\r?\n/);
-    const expectedLine = lines.find((l) => l.trim().endsWith(` ${archiveName}`) || l.trim().endsWith(`*${archiveName}`));
-    if (!expectedLine) return;
-    const expected = expectedLine.trim().split(/\s+/)[0].toLowerCase();
-    const actual = crypto.createHash("sha256").update(data).digest("hex").toLowerCase();
-    if (actual !== expected) {
-      throw new Error(
-        `SHA-256 mismatch for ${archiveName}: expected ${expected}, got ${actual}`
-      );
-    }
+    sumsBuf = await fetchBuffer(sumsUrl);
   } catch (err) {
-    if (String(err.message).includes("SHA-256 mismatch")) {
-      throw err;
-    }
-    // If SHA256SUMS.txt is temporarily unavailable, proceed gracefully.
+    throw new Error(
+      `Failed to fetch ${sumsUrl} for SHA-256 verification (${err.message}). Set MISEN_SKIP_CHECKSUM=1 only if you explicitly trust the mirror.`
+    );
+  }
+  const lines = sumsBuf.toString("utf8").split(/\r?\n/);
+  const expectedLine = lines.find(
+    (l) => l.trim().endsWith(` ${archiveName}`) || l.trim().endsWith(`*${archiveName}`)
+  );
+  if (!expectedLine) {
+    throw new Error(
+      `Archive '${archiveName}' not found in ${sumsUrl}. Set MISEN_SKIP_CHECKSUM=1 to bypass.`
+    );
+  }
+  const expected = expectedLine.trim().split(/\s+/)[0].toLowerCase();
+  const actual = crypto.createHash("sha256").update(data).digest("hex").toLowerCase();
+  if (actual !== expected) {
+    throw new Error(
+      `SHA-256 mismatch for ${archiveName}: expected ${expected}, got ${actual}`
+    );
   }
 }
 
@@ -115,10 +127,11 @@ function extractArchive(archivePath, destDir) {
 
 async function ensureBinary() {
   if (process.env.MISEN_BIN) {
-    if (!fs.existsSync(process.env.MISEN_BIN)) {
-      throw new Error(`MISEN_BIN points to missing file: ${process.env.MISEN_BIN}`);
+    const resolvedBin = path.resolve(process.env.MISEN_BIN);
+    if (!fs.existsSync(resolvedBin)) {
+      throw new Error(`MISEN_BIN points to missing file: ${resolvedBin}`);
     }
-    return process.env.MISEN_BIN;
+    return resolvedBin;
   }
 
   const { archive, exe } = resolveTarget();
@@ -132,7 +145,7 @@ async function ensureBinary() {
   const url = `${BASE_URL}/${archive}`;
   process.stderr.write(`[misen] Downloading v${VERSION} (${archive})...\n`);
   const data = await fetchBuffer(url);
-  await verifyChecksumIfAvailable(archive, data);
+  await verifyChecksum(archive, data);
 
   const tmpDir = fs.mkdtempSync(path.join(cacheDir, ".tmp-"));
   const archivePath = path.join(tmpDir, archive);
@@ -146,6 +159,16 @@ async function ensureBinary() {
     }
     if (process.platform !== "win32") {
       fs.chmodSync(extractedBin, 0o755);
+    }
+    // Preserve license & attribution notices alongside the cached binary
+    for (const notice of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE-NeDO.txt"]) {
+      const src = path.join(tmpDir, notice);
+      const dst = path.join(cacheDir, notice);
+      if (fs.existsSync(src) && !fs.existsSync(dst)) {
+        try {
+          fs.copyFileSync(src, dst);
+        } catch (_) {}
+      }
     }
     // Atomic rename into final cache location (tolerates concurrent npx runs)
     try {

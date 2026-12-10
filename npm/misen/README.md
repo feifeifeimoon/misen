@@ -1,6 +1,6 @@
 # misen-3d
 
-Zero-install npm launcher for [**Misen**](https://github.com/feifeifeimoon/misen) — an 8.7 MB standalone Rust CLI with built-in NeDO neural cloth simulation that renders synchronized `clay`, `depth`, `normal`, and `pose` videos for AI video workflows and AI agents.
+Zero-install npm launcher for [**Misen**](https://github.com/feifeifeimoon/misen) — an 8.8 MB standalone Rust CLI with built-in NeDO neural cloth simulation that renders synchronized `clay`, `depth`, `normal`, and `pose` videos for AI video workflows and AI agents.
 
 ## Quickstart
 

@@ -148,15 +148,23 @@ struct VsOut {
     @location(7) prev_clip: vec4<f32>,
 };
 
+fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+    let len_sq = dot(v, v);
+    if (len_sq > 1e-10) {
+        return v * inverseSqrt(len_sq);
+    }
+    return fallback;
+}
+
 @vertex
 fn vs_main(v: VertexIn) -> VsOut {
     let m = skin_matrix(v.joints, v.weights);
     let pm = prev_skin_matrix(v.joints, v.weights);
     let world_pos4 = m * vec4<f32>(v.pos, 1.0);
     let prev_world_pos4 = pm * vec4<f32>(v.pos, 1.0);
-    let world_n = normalize((m * vec4<f32>(v.normal, 0.0)).xyz);
+    let world_n = safe_normalize((m * vec4<f32>(v.normal, 0.0)).xyz, vec3<f32>(0.0, 1.0, 0.0));
     let view_pos = u.view * world_pos4;
-    let view_n = normalize((u.view * vec4<f32>(world_n, 0.0)).xyz);
+    let view_n = safe_normalize((u.view * vec4<f32>(world_n, 0.0)).xyz, vec3<f32>(0.0, 0.0, 1.0));
 
     var out: VsOut;
     out.clip_pos = u.view_proj * world_pos4;
@@ -234,7 +242,11 @@ fn eval_ground_contact_ao(world_pos: vec3<f32>) -> f32 {
 }
 
 fn ggx_specular(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, roughness: f32, f0: f32) -> f32 {
-    let h = normalize(v + l);
+    let vl = v + l;
+    if (dot(vl, vl) <= 1e-8) {
+        return 0.0;
+    }
+    let h = normalize(vl);
     let ndh = max(dot(n, h), 0.0);
     let ndv = max(dot(n, v), 0.001);
     let ndl = max(dot(n, l), 0.001);
@@ -256,7 +268,11 @@ fn ggx_specular(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, roughness: f32, f0: f3
 
 // Estevez & Kulla (2017) Charlie microfacet sheen BRDF for woven fabric grazing highlights
 fn charlie_sheen(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, roughness: f32) -> f32 {
-    let h = normalize(v + l);
+    let vl = v + l;
+    if (dot(vl, vl) <= 1e-8) {
+        return 0.0;
+    }
+    let h = normalize(vl);
     let ndh = clamp(dot(n, h), 0.0, 1.0);
     let ndv = max(dot(n, v), 0.001);
     let ndl = max(dot(n, l), 0.001);
@@ -279,12 +295,12 @@ fn studio_softbox_ibl(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rough: f32) -> v
 
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) is_front: bool) -> MrtOut {
-    let raw_n = normalize(in.world_normal);
+    let raw_n = safe_normalize(in.world_normal, vec3<f32>(0.0, 1.0, 0.0));
     let n = select(-raw_n, raw_n, is_front);
-    let raw_vn = normalize(in.view_normal);
+    let raw_vn = safe_normalize(in.view_normal, vec3<f32>(0.0, 0.0, 1.0));
     let vn_oriented = select(-raw_vn, raw_vn, is_front);
-    let v = normalize(u.cam_pos.xyz - in.world_pos);
-    let l = normalize(u.light_dir.xyz);
+    let v = safe_normalize(u.cam_pos.xyz - in.world_pos, vec3<f32>(0.0, 0.0, 1.0));
+    let l = safe_normalize(u.light_dir.xyz, vec3<f32>(0.0, 1.0, 0.0));
     let has_arch = u.cam_pos.w > 0.5;
 
     let bg_srgb = u.stage_params.x;
@@ -411,12 +427,17 @@ fn fs_main(in: VsOut, @builtin(front_facing) is_front: bool) -> MrtOut {
     // ControlNet Normal (camera space [-1,1] -> [0,1])
     let vn = vn_oriented * 0.5 + vec3<f32>(0.5);
 
-    // Per-pixel screen-space UV velocity (cur_uv - prev_uv)
-    let cur_ndc = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
-    let prev_ndc = in.prev_clip.xy / max(in.prev_clip.w, 1e-4);
-    let cur_uv = vec2<f32>(cur_ndc.x * 0.5 + 0.5, 0.5 - cur_ndc.y * 0.5);
-    let prev_uv = vec2<f32>(prev_ndc.x * 0.5 + 0.5, 0.5 - prev_ndc.y * 0.5);
-    let vel = clamp(cur_uv - prev_uv, vec2<f32>(-0.08), vec2<f32>(0.08));
+    // Per-pixel screen-space UV velocity (cur_uv - prev_uv), guarded against behind-camera near-plane flips
+    var vel = vec2<f32>(0.0, 0.0);
+    if (in.cur_clip.w > 1e-4 && in.prev_clip.w > 1e-4) {
+        let cur_ndc = in.cur_clip.xy / in.cur_clip.w;
+        let prev_ndc = in.prev_clip.xy / in.prev_clip.w;
+        let cur_uv = vec2<f32>(cur_ndc.x * 0.5 + 0.5, 0.5 - cur_ndc.y * 0.5);
+        let prev_uv = vec2<f32>(prev_ndc.x * 0.5 + 0.5, 0.5 - prev_ndc.y * 0.5);
+        let raw_vel = cur_uv - prev_uv;
+        let v_len = length(raw_vel);
+        vel = select(raw_vel, raw_vel * (0.08 / v_len), v_len > 0.08);
+    }
 
     var out: MrtOut;
     out.clay = vec4<f32>(shaded, out_ssao_depth);

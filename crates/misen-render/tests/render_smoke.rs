@@ -54,25 +54,30 @@ shot1 = cam(lens=50) | frame(hero, shot=ms, side=front_right) | cut(dur=1.0)
     assert_eq!(r0.normal.len(), expected);
     assert_eq!(r1.clay.len(), expected);
 
-    let depth_nonzero = r0
-        .depth
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .filter(|p| p[0] > 40)
-        .count();
+    let depth_nonzero = r0.depth.chunks_exact(4).filter(|p| p[0] > 40).count();
     assert!(
         depth_nonzero > 500,
         "expected visible mannequin in depth pass, got {depth_nonzero} px"
     );
 
-    // Verify animated .glb export is valid binary glTF 2.0
+    // Verify animated .glb export is valid binary glTF 2.0 with current generator version
     let tmp_glb = std::env::temp_dir().join("misen_smoke_export.glb");
     let _ = std::fs::remove_file(&tmp_glb);
     export_animated_glb(&assets.mesh, &eval, 15, &tmp_glb).expect("export glb");
     let glb_bytes = std::fs::read(&tmp_glb).expect("read exported glb");
     assert_eq!(&glb_bytes[0..4], b"glTF");
     assert!(glb_bytes.len() > 20_000);
+    let json_len = u32::from_le_bytes(glb_bytes[12..16].try_into().unwrap()) as usize;
+    let gltf_json: serde_json::Value =
+        serde_json::from_slice(&glb_bytes[20..20 + json_len]).expect("valid glTF JSON chunk");
+    assert_eq!(
+        gltf_json["asset"]["generator"],
+        concat!("misen ", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(gltf_json["animations"][0]["channels"]
+        .as_array()
+        .map(|a| !a.is_empty())
+        .unwrap_or(false));
     let _ = std::fs::remove_file(&tmp_glb);
 }
 
@@ -153,13 +158,78 @@ shot1 = cam(lens=62) | orbit((0.0, 1.1, 0.2), r=4.2, yaw=70..110, h=1.25) | cut(
     assert_eq!(out.clay.len(), 320 * 134 * 4);
     let non_black = out
         .clay
-        .as_chunks::<4>()
-        .0
-        .iter()
+        .chunks_exact(4)
         .filter(|p| p[0] > 18 || p[1] > 18 || p[2] > 18)
         .count();
     assert!(
         non_black > 500,
         "expected visible 3-actor velocity-blurred noir frame, got {non_black} lit px"
     );
+}
+
+#[test]
+fn cloth_gpu_render_pose_guard_and_single_mp4_multi_pass_rejection() {
+    use misen_render::{execute_render_job, find_ffmpeg, pose, PassKind, RenderJob};
+
+    // 1. GPU cloth rendering with RGB garment color + wind + 180-deg rim_noir backlight (no NaN!)
+    let src = r#"
+stage = cyclorama(grey=0.40) | light(preset=rim_noir, yaw=180, pitch=20) | wind(speed=2.0)
+hero  = mannequin("female") | wear("cloak", color=crimson) | act("baduanjin", dur=0.1, root=in_place)
+shot1 = cam(lens=55) | static(at=(0, 1.2, 3.5), look=hero.chest) | cut(dur=0.1)
+"#;
+    let ir = parse_misen(src).expect("parse cloth scene");
+    let reg = AssetRegistry::new(".");
+    let assets = load_scene_assets(&ir.stage, &ir.actors, &reg).expect("load");
+    let prov = DefaultMotionProvider::new(&reg);
+    let eval = SceneEvaluator::compile_with_rigs(ir, assets.actor_rigs, &prov).expect("compile");
+
+    let tmp_sheet = std::env::temp_dir().join("misen_cloth_smoke_sheet.png");
+    let _ = std::fs::remove_file(&tmp_sheet);
+    let summary = execute_render_job(RenderJob {
+        mesh: &assets.mesh,
+        eval: &eval,
+        width: 256,
+        height: 144,
+        fps: 15,
+        passes: vec![PassKind::Clay],
+        sheet_path: Some(tmp_sheet.clone()),
+        video_out: None,
+        glb_out: None,
+        ffmpeg_bin: None,
+        motion_blur_samples: 1,
+    })
+    .expect("cloth sheet render should succeed");
+    assert!(summary.sheet_ms.is_some());
+    assert!(tmp_sheet.exists() && std::fs::metadata(&tmp_sheet).unwrap().len() > 2000);
+    let _ = std::fs::remove_file(&tmp_sheet);
+
+    // 2. Single .mp4 file with multiple passes must return an actionable error (never drop passes silently)
+    let err = execute_render_job(RenderJob {
+        mesh: &assets.mesh,
+        eval: &eval,
+        width: 256,
+        height: 144,
+        fps: 15,
+        passes: vec![PassKind::Clay, PassKind::Depth],
+        sheet_path: None,
+        video_out: Some(std::env::temp_dir().join("should_fail.mp4")),
+        glb_out: None,
+        ffmpeg_bin: None,
+        motion_blur_samples: 1,
+    })
+    .unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+
+    // 3. Explicit nonexistent --ffmpeg path must return None (no silent fallback to PATH)
+    assert!(find_ffmpeg(Some(std::path::Path::new(
+        "nonexistent_misen_ffmpeg_binary_12345"
+    )))
+    .is_none());
+
+    // 4. Pose zero-dimension safety (must not panic/underflow)
+    let mut empty = Vec::new();
+    let f = eval.eval_frame(0.1, 16.0 / 9.0);
+    pose::render_pose_frame(&f.actors, &f.camera, 0, 0, &mut empty);
+    let (gw, gh, _) = pose::compose_grid(&[], 0, 0, 0, 0, 0, 0, 0);
+    assert_eq!((gw, gh), (0, 0));
 }

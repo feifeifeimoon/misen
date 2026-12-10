@@ -1070,8 +1070,13 @@ fn load_gltf_static(
                 .map(|it| it.collect())
                 .unwrap_or_else(|| vec![[0.0, 1.0, 0.0]; pos_vec.len()]);
             let base_color = if keep_color {
+                // glTF 2.0 baseColorFactor is linear RGB; convert to sRGB to match Misen's vertex color convention
                 let c = prim.material().pbr_metallic_roughness().base_color_factor();
-                [c[0], c[1], c[2]]
+                [
+                    c[0].clamp(0.0, 1.0).powf(1.0 / 2.2),
+                    c[1].clamp(0.0, 1.0).powf(1.0 / 2.2),
+                    c[2].clamp(0.0, 1.0).powf(1.0 / 2.2),
+                ]
             } else {
                 [clay_grey, clay_grey, clay_grey]
             };

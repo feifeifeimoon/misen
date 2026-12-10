@@ -102,6 +102,42 @@ pub fn camera_damping_tau(movement: &CameraMove) -> f32 {
     }
 }
 
+/// Frame-rate-independent Steadicam exponential camera smoother shared by both GPU and CPU-only video paths.
+#[derive(Default)]
+struct CameraSmoother {
+    eye: Option<glam::Vec3>,
+    target: Option<glam::Vec3>,
+    last_shot_idx: Option<usize>,
+}
+
+impl CameraSmoother {
+    fn eval(
+        &mut self,
+        eval: &SceneEvaluator,
+        t: f32,
+        aspect: f32,
+        dt: f32,
+    ) -> misen_rig::FrameState {
+        let mut st = eval.eval_frame(t, aspect);
+        let shot = &eval.ir().shots[st.shot_idx];
+        let damping_tau = camera_damping_tau(&shot.movement);
+        if damping_tau <= 1e-4 || self.last_shot_idx != Some(st.shot_idx) {
+            self.eye = Some(st.camera.eye);
+            self.target = Some(st.camera.target);
+            self.last_shot_idx = Some(st.shot_idx);
+        } else if let (Some(se), Some(stgt)) = (self.eye, self.target) {
+            let alpha = (1.0 - (-dt / damping_tau).exp()).clamp(0.02, 1.0);
+            let ne = se.lerp(st.camera.eye, alpha);
+            let nt = stgt.lerp(st.camera.target, alpha);
+            self.eye = Some(ne);
+            self.target = Some(nt);
+            st.camera.eye = ne;
+            st.camera.target = nt;
+        }
+        st
+    }
+}
+
 pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenError> {
     let ir = job.eval.ir();
     let duration = ir.total_duration();
@@ -118,8 +154,90 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
         outputs.push(glb_path.display().to_string());
     }
 
-    let need_gpu = job.sheet_path.is_some() || job.video_out.is_some();
+    let active_passes = if job.passes.is_empty() {
+        vec![PassKind::Clay]
+    } else {
+        job.passes.clone()
+    };
+
+    let is_single_mp4 = job
+        .video_out
+        .as_ref()
+        .and_then(|p| p.extension())
+        .and_then(|s| s.to_str())
+        .map(|e| e.eq_ignore_ascii_case("mp4"))
+        .unwrap_or(false);
+
+    if let Some(ref video_out) = job.video_out {
+        if is_single_mp4 && active_passes.len() > 1 {
+            return Err(MisenError::Semantic {
+                message: format!(
+                    "single-file output '{}' cannot hold {} passes ({:?})",
+                    video_out.display(),
+                    active_passes.len(),
+                    active_passes
+                ),
+                hint: Some(
+                    "pass an output directory (e.g. `-o out/ --passes clay,depth,normal,pose`) for multi-pass export"
+                        .into(),
+                ),
+            });
+        }
+    }
+
+    let need_gpu_video =
+        job.video_out.is_some() && active_passes.iter().any(|&p| p != PassKind::Pose);
+    let need_gpu = job.sheet_path.is_some() || need_gpu_video;
+
     if !need_gpu {
+        // CPU-only path: GLB-only or pose-only video (zero GPU startup overhead!)
+        if let Some(ref video_out) = job.video_out {
+            let ffmpeg = find_ffmpeg(job.ffmpeg_bin.as_deref()).ok_or_else(|| {
+                MisenError::Render(
+                    "no ffmpeg binary with libx264 found; pass --ffmpeg <path> or set FFMPEG_BIN"
+                        .into(),
+                )
+            })?;
+            let out_mp4 = if is_single_mp4 {
+                video_out.clone()
+            } else {
+                std::fs::create_dir_all(video_out)?;
+                video_out.join(PassKind::Pose.filename())
+            };
+            let tv = Instant::now();
+            let mut pipe = video::VideoPipe::spawn(&ffmpeg, &out_mp4, job.width, job.height, fps)?;
+            let mut pose_buf = vec![0u8; (job.width * job.height * 4) as usize];
+            let dt = 1.0 / fps as f32;
+            let mut smoother = CameraSmoother::default();
+            for f in 0..num_frames {
+                let t = f as f32 / fps as f32;
+                let st = smoother.eval(job.eval, t, aspect, dt);
+                pose::render_pose_frame(
+                    &st.actors,
+                    &st.camera,
+                    job.width,
+                    job.height,
+                    &mut pose_buf,
+                );
+                pipe.write_frame(&pose_buf)?;
+            }
+            pipe.finish()?;
+            outputs.push(out_mp4.display().to_string());
+            let elapsed_ms = tv.elapsed().as_secs_f64() * 1000.0;
+            return Ok(RenderSummary {
+                adapter: "none (cpu-pose)".into(),
+                backend: "CPU".into(),
+                width: job.width,
+                height: job.height,
+                fps,
+                frames: num_frames,
+                cold_init_ms: 0.0,
+                sheet_ms: None,
+                video_total_ms: Some(elapsed_ms),
+                effective_fps: Some(num_frames as f64 / (elapsed_ms / 1000.0)),
+                outputs,
+            });
+        }
         return Ok(RenderSummary {
             adapter: "none (glb-only)".into(),
             backend: "CPU".into(),
@@ -196,20 +314,7 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
             )
         })?;
 
-        let is_single_mp4 = video_out
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|e| e.eq_ignore_ascii_case("mp4"))
-            .unwrap_or(false);
-
-        let mut active_passes = if job.passes.is_empty() {
-            vec![PassKind::Clay]
-        } else {
-            job.passes.clone()
-        };
-        if is_single_mp4 {
-            active_passes = vec![active_passes[0]];
-        } else {
+        if !is_single_mp4 {
             std::fs::create_dir_all(video_out)?;
         }
 
@@ -224,7 +329,7 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
             } else {
                 video_out.join(pk.filename())
             };
-            let pipe = video::VideoPipe::spawn(&ffmpeg, &p, job.width, job.height, job.fps)?;
+            let pipe = video::VideoPipe::spawn(&ffmpeg, &p, job.width, job.height, fps)?;
             outputs.push(p.display().to_string());
             pipes.push((pk, pipe));
         }
@@ -255,33 +360,11 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
 
         // Frame-rate-independent Steadicam exponential smoothing (resets cleanly on hard shot cuts;
         // skipped on Static/Pan/Tilt/Whip/DollyZoom so fixed shots, whip pans, & dolly-zooms stay locked).
-        let mut smooth_eye: Option<glam::Vec3> = None;
-        let mut smooth_target: Option<glam::Vec3> = None;
-        let mut last_shot_idx: Option<usize> = None;
-
-        let mut eval_smoothed = |t: f32| {
-            let mut st = job.eval.eval_frame(t, aspect);
-            let shot = &ir.shots[st.shot_idx];
-            let damping_tau = camera_damping_tau(&shot.movement);
-            if damping_tau <= 1e-4 || last_shot_idx != Some(st.shot_idx) {
-                smooth_eye = Some(st.camera.eye);
-                smooth_target = Some(st.camera.target);
-                last_shot_idx = Some(st.shot_idx);
-            } else if let (Some(se), Some(stgt)) = (smooth_eye, smooth_target) {
-                let alpha = (1.0 - (-dt / damping_tau).exp()).clamp(0.02, 1.0);
-                let ne = se.lerp(st.camera.eye, alpha);
-                let nt = stgt.lerp(st.camera.target, alpha);
-                smooth_eye = Some(ne);
-                smooth_target = Some(nt);
-                st.camera.eye = ne;
-                st.camera.target = nt;
-            }
-            st
-        };
+        let mut smoother = CameraSmoother::default();
 
         // Single-pass ping-pong dual-buffered GPU path with per-pixel HDR Velocity-Buffer Motion Blur!
         // Reset previous frame motion on frame 0 and across hard shot cuts so cuts never smear.
-        let mut prev_state = eval_smoothed(0.0);
+        let mut prev_state = smoother.eval(job.eval, 0.0, aspect, dt);
         if let Some(ref mut sim) = video_cloth {
             sim.step_to(job.eval, prev_state.world_t);
             sim.build_vertices(&mut cloth_verts);
@@ -305,7 +388,7 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
         for f in 1..num_frames {
             let next_slot = f & 1;
             let next_t = f as f32 / fps as f32;
-            let next_state = eval_smoothed(next_t);
+            let next_state = smoother.eval(job.eval, next_t, aspect, dt);
             if let Some(ref mut sim) = video_cloth {
                 sim.step_to(job.eval, next_state.world_t);
                 sim.build_vertices(&mut cloth_verts);

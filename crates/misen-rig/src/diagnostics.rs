@@ -1,8 +1,36 @@
 use crate::motion::SceneEvaluator;
-use crate::skeleton::Bone;
+use crate::skeleton::{Bone, EvaluatedActor};
 use glam::{Vec3, Vec4};
-use misen_core::{Anchor, InlineQuery};
+use misen_core::{Anchor, CameraMove, InlineQuery, ShotSpec, TargetRef};
 use serde::Serialize;
+
+fn shot_subject_actor<'a>(
+    shot: &ShotSpec,
+    actors: &'a [EvaluatedActor],
+) -> Option<&'a EvaluatedActor> {
+    let target_name = match &shot.movement {
+        CameraMove::Frame { target, .. }
+        | CameraMove::Track { target, .. }
+        | CameraMove::Orbit { target, .. }
+        | CameraMove::Push { target, .. }
+        | CameraMove::Truck { target, .. }
+        | CameraMove::Crane { target, .. }
+        | CameraMove::DollyZoom { target, .. }
+        | CameraMove::Static { look: target, .. } => match target {
+            TargetRef::ActorAnchor { actor, .. } => Some(actor.as_str()),
+            TargetRef::Point(_) => None,
+        },
+        CameraMove::Ots { look, .. } => Some(look.as_str()),
+        CameraMove::Whip { to, .. } => match to {
+            TargetRef::ActorAnchor { actor, .. } => Some(actor.as_str()),
+            TargetRef::Point(_) => None,
+        },
+        CameraMove::Pan { .. } | CameraMove::Tilt { .. } => None,
+    };
+    target_name
+        .and_then(|name| actors.iter().find(|a| a.name == name))
+        .or_else(|| actors.first())
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AxisCrossing {
@@ -60,10 +88,10 @@ pub fn run_diagnostics(eval: &SceneEvaluator, fps: u32) -> DiagnosticReport {
             min_foot_y = min_foot_y.min(ly).min(ry);
         }
 
-        // Primary subject framing check (actor[0])
-        if let Some(hero) = frame.actors.first() {
-            let head = hero.anchor_pos(Anchor::Head);
-            let chest = hero.anchor_pos(Anchor::Chest);
+        // Subject framing check: check the active shot's targeted actor (fallback to actor[0])
+        if let Some(subject) = shot_subject_actor(&ir.shots[frame.shot_idx], &frame.actors) {
+            let head = subject.anchor_pos(Anchor::Head);
+            let chest = subject.anchor_pos(Anchor::Chest);
             let proj = |pt: Vec3| -> Option<Vec3> {
                 let c = vp * Vec4::new(pt.x, pt.y, pt.z, 1.0);
                 if c.w <= 0.001 {
@@ -86,18 +114,29 @@ pub fn run_diagnostics(eval: &SceneEvaluator, fps: u32) -> DiagnosticReport {
 
             // 180-degree line of action check:
             // If >= 2 actors, line of action is actor0 -> actor1; else world +Z axis through actor0.
+            let hero_chest = frame.actors[0].anchor_pos(Anchor::Chest);
             let line_dir = if frame.actors.len() >= 2 {
-                let d = frame.actors[1].anchor_pos(Anchor::Pelvis) - chest;
+                let d = frame.actors[1].anchor_pos(Anchor::Pelvis) - hero_chest;
                 Vec3::new(d.x, 0.0, d.z).normalize_or_zero()
             } else {
                 Vec3::Z
             };
             let line_normal = Vec3::new(-line_dir.z, 0.0, line_dir.x);
-            let cam_rel = frame.camera.eye - chest;
-            let side_sign = cam_rel.dot(line_normal).signum();
+            let cam_rel = frame.camera.eye - hero_chest;
+            let dot = cam_rel.dot(line_normal);
+            // Apply deadzone so cameras grazing the axis do not flip on floating-point noise
+            let side_sign = if dot.abs() > 1e-3 {
+                dot.signum()
+            } else {
+                prev_shot.map(|(_, s)| s).unwrap_or(0.0)
+            };
 
             if let Some((last_idx, last_sign)) = prev_shot {
-                if last_idx != frame.shot_idx && side_sign * last_sign < 0.0 {
+                if last_idx != frame.shot_idx
+                    && side_sign != 0.0
+                    && last_sign != 0.0
+                    && side_sign * last_sign < 0.0
+                {
                     axis_crossings.push(AxisCrossing {
                         at_s: (t * 100.0).round() / 100.0,
                         from: ir.shots[last_idx].name.clone(),
@@ -150,7 +189,11 @@ pub fn run_diagnostics(eval: &SceneEvaluator, fps: u32) -> DiagnosticReport {
                                 let c = vp * Vec4::from((a.anchor_pos(Anchor::Head), 1.0));
                                 if c.w > 0.001 {
                                     let n = c.truncate() / c.w;
-                                    if n.x.abs() <= 0.96 && n.y.abs() <= 0.96 {
+                                    if n.x.abs() <= 0.96
+                                        && n.y.abs() <= 0.96
+                                        && n.z >= 0.0
+                                        && n.z <= 1.0
+                                    {
                                         ok_cnt += 1;
                                     }
                                 }
@@ -167,7 +210,16 @@ pub fn run_diagnostics(eval: &SceneEvaluator, fps: u32) -> DiagnosticReport {
         }
     }
 
-    let in_frame_pct = (in_frame_ok as f32 / num_frames as f32) * 100.0;
+    let min_foot_y = if min_foot_y == f32::MAX {
+        0.0
+    } else {
+        min_foot_y
+    };
+    let in_frame_pct = if ir.actors.is_empty() {
+        100.0
+    } else {
+        (in_frame_ok as f32 / num_frames as f32) * 100.0
+    };
     let mut warnings = Vec::new();
     if in_frame_pct < 95.0 {
         warnings.push(format!("primary actor in_frame={in_frame_pct:.1}% (< 95%)"));

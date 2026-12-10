@@ -5,8 +5,8 @@ use misen_core::{GarmentKind, GarmentSpec, StageIR, WindSpec};
 use misen_rig::{EvaluatedActor, SceneEvaluator, SkinnedVertex, STAGE_ROOT_BONE};
 
 use crate::collider::{
-    build_actor_capsules, project_penetrations_swept, query_contacts, separate_garment_layers,
-    BoxObstacle, CapsuleCollider,
+    build_actor_capsules, project_penetrations_swept_with_scratch, query_contacts,
+    separate_garment_layers, BoxObstacle, CapsuleCollider, ProjectionScratch,
 };
 use crate::energy::{
     compute_energy_gradient, ClothGeometry, ClothMaterial, ContactPlane, PhysicsParams,
@@ -66,6 +66,7 @@ pub struct ClothInstance {
     contacts: Vec<ContactPlane>,
     sub_positions: Vec<Vec3>,
     sub_normals: Vec<Vec3>,
+    proj_scratch: ProjectionScratch,
     ws: NedoWorkspace,
 }
 
@@ -124,6 +125,7 @@ impl ClothInstance {
             contacts: vec![ContactPlane::default(); n],
             sub_positions: Vec::with_capacity(sub_n),
             sub_normals: vec![Vec3::Y; sub_n],
+            proj_scratch: ProjectionScratch::default(),
             ws: NedoWorkspace::new(n),
         }
     }
@@ -184,7 +186,7 @@ impl ClothInstance {
         );
 
         // Interleave initial swept penetration projection on candidate (uses previous positions & edges)
-        project_penetrations_swept(
+        project_penetrations_swept_with_scratch(
             &mut self.candidate,
             Some(&self.positions),
             Some(&self.geom.edges),
@@ -193,6 +195,7 @@ impl ClothInstance {
             boxes,
             settings.floor_y,
             settings.projection_margin,
+            &mut self.proj_scratch,
         );
 
         // 2. NeDO neural optimization iterations
@@ -232,7 +235,7 @@ impl ClothInstance {
             }
 
             // Project out of body capsules / floor / boxes with prev-side coherency & edge anti-slicing
-            project_penetrations_swept(
+            project_penetrations_swept_with_scratch(
                 &mut self.candidate,
                 Some(&self.positions),
                 Some(&self.geom.edges),
@@ -241,6 +244,7 @@ impl ClothInstance {
                 boxes,
                 settings.floor_y,
                 settings.projection_margin,
+                &mut self.proj_scratch,
             );
 
             // Update NeDO history using actual post-projection displacement
@@ -274,7 +278,7 @@ impl ClothInstance {
     ) {
         self.subdiv
             .evaluate(&self.positions, &mut self.sub_positions);
-        project_penetrations_swept(
+        project_penetrations_swept_with_scratch(
             &mut self.sub_positions,
             None,
             None,
@@ -283,6 +287,7 @@ impl ClothInstance {
             boxes,
             floor_y,
             margin,
+            &mut self.proj_scratch,
         );
     }
 
@@ -351,7 +356,9 @@ impl SceneClothSimulator {
         if instances.is_empty() {
             return None;
         }
-        let boxes = ir.stage.boxes.iter().map(BoxObstacle::from_spec).collect();
+        let mut boxes: Vec<BoxObstacle> =
+            ir.stage.boxes.iter().map(BoxObstacle::from_spec).collect();
+        boxes.extend(ir.stage.props.iter().filter_map(BoxObstacle::from_prop));
         let mut sim = Self {
             weights: NedoWeights::bundled(),
             settings,
@@ -430,7 +437,8 @@ impl SceneClothSimulator {
             return;
         }
         let delta = target_t - self.current_t;
-        let steps = ((delta / self.settings.dt).ceil() as usize).clamp(1, 240);
+        // Allow up to 6s of monotonic catch-up at 180Hz (handles 3x3 contact sheets on 24s-48s scenes cleanly)
+        let steps = ((delta / self.settings.dt).ceil() as usize).clamp(1, 1080);
         let sub_dt = delta / steps as f32;
 
         for s in 1..=steps {
@@ -496,7 +504,7 @@ impl SceneClothSimulator {
             let floor_y = self.settings.floor_y;
             let margin = self.settings.projection_margin;
             for inst in &mut self.instances {
-                project_penetrations_swept(
+                project_penetrations_swept_with_scratch(
                     &mut inst.positions,
                     None,
                     Some(&inst.geom.edges),
@@ -505,6 +513,7 @@ impl SceneClothSimulator {
                     &self.boxes,
                     floor_y,
                     margin,
+                    &mut inst.proj_scratch,
                 );
             }
         }
@@ -547,7 +556,7 @@ impl SceneClothSimulator {
                 }
             }
             for inst in &mut self.instances {
-                project_penetrations_swept(
+                project_penetrations_swept_with_scratch(
                     &mut inst.sub_positions,
                     None,
                     None,
@@ -556,6 +565,7 @@ impl SceneClothSimulator {
                     &self.boxes,
                     floor_y,
                     margin,
+                    &mut inst.proj_scratch,
                 );
             }
         }

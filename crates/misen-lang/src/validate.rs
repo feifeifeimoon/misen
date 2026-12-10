@@ -41,6 +41,7 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
         Ok(())
     };
 
+    let mut place_target: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
     for a in &ir.actors {
         if let Some(ref place) = a.place {
             if let Some((_, ref target_actor)) = place.relation {
@@ -59,6 +60,7 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
                         hint: None,
                     });
                 }
+                place_target.insert(a.name.as_str(), target_actor.as_str());
             }
         }
         if let Some(ref face) = a.face {
@@ -68,6 +70,22 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
             check_target(look_at, &format!("actor '{}' look_at(...)", a.name))?;
         }
     }
+    for &start in place_target.keys() {
+        let mut cur = start;
+        let mut visited = HashSet::new();
+        visited.insert(cur);
+        while let Some(&next) = place_target.get(cur) {
+            if !visited.insert(next) {
+                return Err(MisenError::Semantic {
+                    message: format!("cyclic place(...) dependency involving actor '{start}'"),
+                    hint: Some(
+                        "break the cycle by anchoring at least one actor with at=(x,y,z)".into(),
+                    ),
+                });
+            }
+            cur = next;
+        }
+    }
 
     let mut shot_names = HashSet::new();
     for s in &ir.shots {
@@ -75,6 +93,12 @@ pub fn validate_ir(ir: &mut StageIR) -> Result<(), MisenError> {
             return Err(MisenError::Semantic {
                 message: format!("duplicate shot name '{}'", s.name),
                 hint: Some("give each shot a distinct variable name (e.g. shot1, shot2)".into()),
+            });
+        }
+        if !s.t_start.is_finite() || !s.t_end.is_finite() {
+            return Err(MisenError::Semantic {
+                message: format!("shot '{}' has non-finite timing bounds", s.name),
+                hint: Some("ensure cut(...) times are finite numbers".into()),
             });
         }
         if s.t_start < -1e-4 {

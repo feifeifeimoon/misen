@@ -33,15 +33,20 @@ pub fn render_pose_frame(
     height: u32,
     out_rgba: &mut [u8],
 ) {
-    for px in out_rgba.as_chunks_mut::<4>().0 {
+    for px in out_rgba.chunks_exact_mut(4) {
         px[0] = 0;
         px[1] = 0;
         px[2] = 0;
         px[3] = 255;
     }
 
+    if width == 0 || height == 0 {
+        return;
+    }
+
     let aspect = width as f32 / height as f32;
-    let vp = cam.proj_matrix(aspect) * cam.view_matrix();
+    let view = cam.view_matrix();
+    let vp = cam.proj_matrix(aspect) * view;
 
     let project = |p: Vec3| -> Option<(f32, f32)> {
         let clip = vp * Vec4::new(p.x, p.y, p.z, 1.0);
@@ -58,7 +63,20 @@ pub fn render_pose_frame(
     let thickness = (height as f32 / 180.0).max(2.0);
     let joint_r = (thickness * 1.35).max(3.0);
 
-    for actor in actors {
+    // Sort actors back-to-front by camera-space depth so nearer actors cleanly occlude farther ones
+    let mut order: Vec<(usize, f32)> = actors
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let p = a.joint_pos[Bone::Chest as usize];
+            let view_z = (view * Vec4::new(p.x, p.y, p.z, 1.0)).z;
+            (i, view_z)
+        })
+        .collect();
+    order.sort_by(|a, b| a.1.total_cmp(&b.1)); // more negative view_z = farther away
+
+    for (idx, _) in order {
+        let actor = &actors[idx];
         for &(a, b, color) in POSE_EDGES {
             if let (Some(p0), Some(p1)) = (
                 project(actor.joint_pos[a as usize]),
@@ -171,8 +189,11 @@ pub fn compose_grid(
     let out_w = cols * tile_w + (cols + 1) * gap;
     let out_h = rows * tile_h + (rows + 1) * gap;
     let mut out = vec![24u8; (out_w * out_h * 4) as usize];
-    for px in out.as_chunks_mut::<4>().0 {
+    for px in out.chunks_exact_mut(4) {
         px[3] = 255;
+    }
+    if cols == 0 || rows == 0 || tile_w == 0 || tile_h == 0 || src_w == 0 || src_h == 0 {
+        return (out_w, out_h, out);
     }
 
     for (idx, frame) in frames.iter().enumerate() {

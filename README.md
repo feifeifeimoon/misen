@@ -10,13 +10,13 @@
 
 **A lightweight 3D staging and previz CLI in pure Rust.**
 
-*Write 15 lines of scene script. Render synchronized `clay`, `depth`, `normal`, and `pose` videos with real-time neural cloth simulation — from an 8.7 MB standalone binary, with no Blender required.*
+*Write 15 lines of scene script. Render synchronized `clay`, `depth`, `normal`, and `pose` videos with real-time neural cloth simulation — from an 8.8 MB standalone binary, with no Blender required.*
 
 [![CI](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml/badge.svg)](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/misen-3d.svg?logo=npm)](https://www.npmjs.com/package/misen-3d)
 [![Rust](https://img.shields.io/badge/rust-1.82%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![Binary Size](https://img.shields.io/badge/single%20binary-8.70%20MB-brightgreen.svg)](#benchmarks)
+[![Binary Size](https://img.shields.io/badge/single%20binary-8.84%20MB-brightgreen.svg)](#benchmarks)
 [![Rendering](https://img.shields.io/badge/backend-wgpu%20(Vulkan%2FMetal%2FDX12)-purple.svg)](https://wgpu.rs)
 
 **English** · [简体中文](README_CN.md)
@@ -61,12 +61,12 @@ From a single script, Misen can render synchronized **`clay` / `depth` / `normal
 
 ## Why Misen?
 
-- **8.7 MB standalone binary, ready out of the box** — bundles two CC0 53-bone clay mannequins (`male` and `female`), 12 combat and locomotion clips, a full 24s Eight Brocades routine, and a 222 KB [NeDO](https://zhoujingyu.com/nedo/) neural cloth solver. No Blender, Python, or external ML runtime needed.
+- **8.8 MB standalone binary, ready out of the box** — bundles two CC0 53-bone clay mannequins (`male` and `female`), 12 combat and locomotion clips, a full 24s Eight Brocades routine, and a 222 KB [NeDO](https://zhoujingyu.com/nedo/) neural cloth solver. No Blender, Python, or external ML runtime needed.
 - **Built-in NeDO neural cloth & wind (`wear` / `wind`)** — drape penetration-free `cloak`, `skirt`, or `ribbon` garments directly in pure Rust using a 114K-parameter learned optimizer with double-sided normal rendering for crisp AI video guidance (zero overhead when unused).
 - **Clean studio rendering, four outputs in one pass** — 4× MSAA, soft studio shadows, SSAO, and a seamless cyclorama backdrop, rendering `clay`, `depth`, `normal`, and `pose` simultaneously in one GPU pass.
 - **Built for AI agents** — includes an official [`SKILL.md`](skills/misen/SKILL.md), a formal [GBNF grammar](grammar/misen_pipe.gbnf) (`misen spec --gbnf`) for constrained generation, `< 5ms` JSON framing checks (`misen check --json`), and `~140ms` 3×3 preview grids.
 - **Natural motion without cleanup** — 5 hand-pose presets (`relaxed`, `dance`, `fist`, `sword_finger`, `open`), leg IK foot locking to prevent floor sliding, smooth crossfades between clips, and two-handed weapon grip IK.
-- **CPU-only animated `.glb` export** — export animated characters and cameras to standard `.glb` (`--glb out.glb`) without needing a GPU, ready to play directly or import into Blender, Unreal, or Three.js.
+- **CPU-only animated `.glb` export** — export animated characters, props, and camera motion to standard `.glb` (`--glb out.glb`) without needing a GPU, ready to play directly or import into Blender, Unreal, or Three.js *(note: simulated cloth meshes and dynamic lens zoom are rendered in MP4/sheet passes and are not currently baked into `.glb`)*.
 
 ---
 
@@ -226,7 +226,7 @@ Measured on an **Intel UHD Graphics 630** integrated GPU (Vulkan, Windows 11, Re
 
 | Metric | Misen (`wgpu`, 4× MSAA + SSAO) | Headless Blender (reference) |
 | :--- | :--- | :--- |
-| **Standalone binary size** | **8.70 MB** (includes mannequins, 12 clips + NeDO weights) | ~953 MB (~110× smaller) |
+| **Standalone binary size** | **8.84 MB** (includes mannequins, 12 clips + NeDO weights) | ~953 MB (~108× smaller) |
 | **Cold startup** | **125–150 ms** | ~1,300+ ms (~10× faster) |
 | **Framing & motion check (CPU-only)** | **1.77 ms** (315f) / **4.15 ms** (720f) | Manual `bpy` scripting |
 | **3×3 preview grid PNG (960×540)** | **138–152 ms** | Several seconds |

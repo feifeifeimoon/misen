@@ -2,6 +2,7 @@
 name = "misen-render"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Headless dual-buffered single-pass MRT wgpu clay/depth/normal/pose renderer"
 

@@ -22,9 +22,10 @@ pub fn run(args: AssetsArgs) -> Result<i32, MisenError> {
         Some("prop") => Some(AssetKind::Prop),
         Some("motion") => Some(AssetKind::Motion),
         Some(other) => {
-            return Err(MisenError::Render(format!(
-                "unknown asset kind '{other}' (expected mannequin, prop, or motion)"
-            )))
+            return Err(MisenError::Semantic {
+                message: format!("unknown asset kind '{other}'"),
+                hint: Some("expected --kind mannequin, prop, or motion".into()),
+            })
         }
     };
 

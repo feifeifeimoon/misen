@@ -2,6 +2,7 @@
 name = "misen-rig"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "24-bone Humanoid skeleton, BVH/glTF retargeting, blending, 2-bone IK, and CPU diagnostics"
 

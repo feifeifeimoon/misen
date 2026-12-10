@@ -172,3 +172,42 @@ shot1 = cam(lens=58) | orbit((0, 1.04, 0), r=6.0, yaw=4..16, h=1.04) | cut(dur=1
     assert!(tmp_sheet.exists() && std::fs::metadata(&tmp_sheet).unwrap().len() > 2000);
     let _ = std::fs::remove_file(&tmp_sheet);
 }
+
+#[test]
+fn cli_all_bundled_examples_pass_strict_check_and_invalid_cli_flags_exit_2() {
+    let examples_dir = format!("{}/../../examples", env!("CARGO_MANIFEST_DIR"));
+    let mut checked = 0usize;
+    for entry in std::fs::read_dir(&examples_dir).expect("read examples dir") {
+        let path = entry.expect("dir entry").path();
+        if path.extension().and_then(|s| s.to_str()) != Some("misen") {
+            continue;
+        }
+        let out = Command::new(misen_bin())
+            .args(["check", path.to_str().unwrap(), "--strict", "--json"])
+            .output()
+            .expect("run misen check --strict");
+        assert!(
+            out.status.success(),
+            "example {} failed --strict:\nstdout={}\nstderr={}",
+            path.display(),
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        checked += 1;
+    }
+    assert!(checked >= 6, "expected at least 6 example scripts");
+
+    // CLI argument validation errors should exit with code 2
+    let bad_kind = Command::new(misen_bin())
+        .args(["assets", "--kind", "bogus"])
+        .output()
+        .expect("run misen assets --kind bogus");
+    assert_eq!(bad_kind.status.code(), Some(2));
+
+    let bad_size = Command::new(misen_bin())
+        .args(["render", "--sheet", "out.png", "--size", "99999x99999"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("run misen render --size 99999x99999");
+    assert_eq!(bad_size.status.code(), Some(2));
+}

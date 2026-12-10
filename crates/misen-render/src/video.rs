@@ -1,7 +1,10 @@
 use misen_core::MisenError;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::thread::JoinHandle;
+
+const MAX_STDERR_BYTES: usize = 64 * 1024;
 
 fn has_libx264(bin: &Path) -> bool {
     let Ok(out) = Command::new(bin)
@@ -19,13 +22,16 @@ fn has_libx264(bin: &Path) -> bool {
 }
 
 /// Discover an FFmpeg executable verified to support `libx264`.
+/// If `explicit` is provided, only that binary is checked (no silent fallback to PATH).
 pub fn find_ffmpeg(explicit: Option<&Path>) -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(p) = explicit {
-        candidates.push(p.to_path_buf());
+        return has_libx264(p).then(|| p.to_path_buf());
     }
+    let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(env_p) = std::env::var("FFMPEG_BIN") {
-        candidates.push(PathBuf::from(env_p));
+        if !env_p.trim().is_empty() {
+            candidates.push(PathBuf::from(env_p));
+        }
     }
     candidates.push(PathBuf::from("ffmpeg"));
 
@@ -35,6 +41,7 @@ pub fn find_ffmpeg(explicit: Option<&Path>) -> Option<PathBuf> {
 pub struct VideoPipe {
     child: Option<Child>,
     stdin: Option<ChildStdin>,
+    stderr_thread: Option<JoinHandle<String>>,
     pub path: PathBuf,
 }
 
@@ -46,6 +53,12 @@ impl VideoPipe {
         height: u32,
         fps: u32,
     ) -> Result<Self, MisenError> {
+        if width < 2 || height < 2 || width % 2 != 0 || height % 2 != 0 {
+            return Err(MisenError::Render(format!(
+                "invalid video dimensions {width}x{height} (libx264 yuv420p requires even width/height >= 2)"
+            )));
+        }
+        let fps = fps.max(1);
         if let Some(parent) = out_path.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)?;
@@ -85,35 +98,77 @@ impl VideoPipe {
             .map_err(|e| MisenError::Render(format!("spawn ffmpeg ({}): {e}", ffmpeg.display())))?;
 
         let stdin = child.stdin.take();
+        // Continuously drain stderr on a background thread so FFmpeg can never deadlock on a full pipe
+        let stderr_thread = child.stderr.take().map(|mut err_pipe| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                while let Ok(n) = err_pipe.read(&mut chunk) {
+                    if n == 0 {
+                        break;
+                    }
+                    if buf.len() < MAX_STDERR_BYTES {
+                        let take = (MAX_STDERR_BYTES - buf.len()).min(n);
+                        buf.extend_from_slice(&chunk[..take]);
+                    }
+                }
+                String::from_utf8_lossy(&buf).trim().to_string()
+            })
+        });
+
         Ok(Self {
             child: Some(child),
             stdin,
+            stderr_thread,
             path: out_path.to_path_buf(),
         })
     }
 
+    fn collect_stderr(&mut self) -> String {
+        self.stderr_thread
+            .take()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default()
+    }
+
     pub fn write_frame(&mut self, rgba: &[u8]) -> Result<(), MisenError> {
-        if let Some(stdin) = self.stdin.as_mut() {
-            stdin.write_all(rgba).map_err(|e| {
-                MisenError::Render(format!("write frame to {}: {e}", self.path.display()))
-            })
+        let write_res = if let Some(stdin) = self.stdin.as_mut() {
+            stdin.write_all(rgba)
         } else {
-            Err(MisenError::Render("ffmpeg pipe already closed".into()))
+            return Err(MisenError::Render("ffmpeg pipe already closed".into()));
+        };
+        if let Err(e) = write_res {
+            drop(self.stdin.take());
+            if let Some(mut child) = self.child.take() {
+                let _ = child.wait();
+            }
+            let stderr = self.collect_stderr();
+            if !stderr.is_empty() {
+                return Err(MisenError::Render(format!(
+                    "write frame to {} failed ({e}): {stderr}",
+                    self.path.display()
+                )));
+            }
+            return Err(MisenError::Render(format!(
+                "write frame to {}: {e}",
+                self.path.display()
+            )));
         }
+        Ok(())
     }
 
     pub fn finish(mut self) -> Result<(), MisenError> {
         drop(self.stdin.take());
-        let Some(child) = self.child.take() else {
+        let Some(mut child) = self.child.take() else {
             return Ok(());
         };
-        let out = child
-            .wait_with_output()
+        let status = child
+            .wait()
             .map_err(|e| MisenError::Render(format!("wait ffmpeg: {e}")))?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
+        let stderr = self.collect_stderr();
+        if !status.success() {
             return Err(MisenError::Render(format!(
-                "ffmpeg failed for {}: {err}",
+                "ffmpeg failed for {}: {stderr}",
                 self.path.display()
             )));
         }
@@ -128,5 +183,6 @@ impl Drop for VideoPipe {
             let _ = child.kill();
             let _ = child.wait();
         }
+        let _ = self.collect_stderr();
     }
 }

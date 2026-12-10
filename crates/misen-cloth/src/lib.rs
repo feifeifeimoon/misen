@@ -181,4 +181,28 @@ mod tests {
             "outer cloak (z={avg_outer_z}) failed to stay outside inner ribbon (z={avg_inner_z})"
         );
     }
+
+    #[test]
+    fn built_in_stage_props_generate_accurate_cloth_obstacles() {
+        use misen_core::PropSpec;
+        let pillar = PropSpec {
+            asset: "pillar_low".into(),
+            at: Vec3::new(0.0, 0.0, 0.0),
+            yaw_deg: 0.0,
+            scale: 1.0,
+            on: None,
+        };
+        let obs = collider::BoxObstacle::from_prop(&pillar).expect("pillar_low obstacle");
+        assert_eq!(obs.center, Vec3::new(0.0, 0.6, 0.0));
+        assert_eq!(obs.half, Vec3::new(0.35, 0.6, 0.35));
+
+        let mut pts = vec![Vec3::new(0.2, 0.5, 0.0)];
+        let pinned = vec![false];
+        collider::project_penetrations(&mut pts, &pinned, &[], &[obs], 0.0, 0.01);
+        assert!(
+            pts[0].x >= 0.35 + 0.01 - 1e-4,
+            "vertex inside pillar_low was not pushed out: {:?}",
+            pts[0]
+        );
+    }
 }

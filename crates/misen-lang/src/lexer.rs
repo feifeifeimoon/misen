@@ -38,6 +38,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, MisenError> {
     let mut i = 0usize;
     let mut line = 1usize;
     let mut col = 1usize;
+    let mut paren_depth = 0usize;
     let mut tokens = Vec::new();
 
     while i < chars.len() {
@@ -54,10 +55,12 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, MisenError> {
                 }
             }
             '\n' | ';' => {
-                tokens.push(Token {
-                    kind: TokenKind::Newline,
-                    span: Span { line, col },
-                });
+                if c == ';' || paren_depth == 0 {
+                    tokens.push(Token {
+                        kind: TokenKind::Newline,
+                        span: Span { line, col },
+                    });
+                }
                 i += 1;
                 if c == '\n' {
                     line += 1;
@@ -87,6 +90,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, MisenError> {
                 col += 1;
             }
             '(' => {
+                paren_depth += 1;
                 tokens.push(Token {
                     kind: TokenKind::LParen,
                     span: Span { line, col },
@@ -95,6 +99,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, MisenError> {
                 col += 1;
             }
             ')' => {
+                paren_depth = paren_depth.saturating_sub(1);
                 tokens.push(Token {
                     kind: TokenKind::RParen,
                     span: Span { line, col },
@@ -234,6 +239,14 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, MisenError> {
                         message: format!("invalid numeric literal '{buf}'"),
                         hint: None,
                     })?;
+                    if !n.is_finite() {
+                        return Err(MisenError::Syntax {
+                            line: start_span.line,
+                            col: start_span.col,
+                            message: format!("numeric literal '{buf}' overflows f32"),
+                            hint: None,
+                        });
+                    }
                     tokens.push(Token {
                         kind: TokenKind::Number(n),
                         span: start_span,

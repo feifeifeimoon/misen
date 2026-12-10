@@ -79,11 +79,11 @@ dist_duel = 3.2
 | 算子 | 参数 | 说明 |
 | :--- | :--- | :--- |
 | `mannequin(...)` / `actor(...)` | `asset`, `at=(0,0,0)`, `yaw=0`, `scale=1.0` | 加载内置（`male` / `female` / `capsule`）或外部 `.glb` 关节白模 |
-| `place(...)` | `front_of \| behind \| left_of \| right_of = target`, `dist=2.0`, `on=prop` | 相对空间调度，消灭手算绝对坐标 |
+| `place(...)` | `front_of \| behind \| left_of \| right_of = target`, `dist=2.0`, `on=prop` | 相对空间调度，消灭手算绝对坐标（支持前向引用；`on=` 预留解析） |
 | `face(...)` | `target`（角色名或 `(x,y,z)`） | 自动转向面向目标，消灭心算 `yaw` |
-| `look_at(...)` | `target`（角色名或 `(x,y,z)`） | 头部视线实时追踪目标（限幅 ±50° 自然颈部转动，原生 glTF 骨架生效） |
-| `wear(...)` | `kind`（`"cloak"` / `"skirt"` / `"ribbon"`）, `grey=0.72`, `color=crimson \| teal \| "#c83e4d" \| (r,g,b)`, `stiffness=1.0`, `length=1.0` | 穿戴内置 NeDO 神经物理布料预设（自动胶囊体防穿模、渲染期 Loop 平滑细分与 Charlie Sheen 织物着色；不写 `color` 默认灰白模，不写 `wear` 零开销） |
-| `equip(...)` | `asset`, `hand=right \| left`, `grip=one_hand \| two_hand`, `offset=(0,0,0)`, `rot=(0,0,0)` | 手部挂载武器/道具；`two_hand` 启用副手 2-Bone IK 自动贴合（53 骨与 `capsule` 均支持） |
+| `look_at(...)` | `target`（角色名或 `(x,y,z)`） | 头部视线实时追踪目标（原生 glTF 骨架生效，自然颈部限幅转动） |
+| `wear(...)` | `kind`（`"cloak"`/`"cape"`、`"skirt"`/`"dress"`、`"ribbon"`/`"sash"`）, `grey=0.72`（`skirt` 0.82 / `ribbon` 0.65）, `color=crimson \| teal \| "#c83e4d" \| (r,g,b)`, `stiffness=1.0`（`ribbon` 0.8）, `length=1.0` | 穿戴内置 NeDO 神经物理布料预设（自动胶囊体与舞台块体/柱体防穿模、渲染期 Loop 平滑细分与 Charlie Sheen 织物着色；不写 `color` 默认灰白模，不写 `wear` 零开销） |
+| `equip(...)` | `asset`, `hand=right \| left`, `grip=one_hand \| two_hand`, `offset=(0,0,0)`, `rot=(0,0,0)` | 手部挂载武器/道具；`hand=right, grip=two_hand` 启用左手 2-Bone IK 自动贴合（53 骨与 `capsule` 均支持） |
 | `tint(...)` | `body=0.76`, `joint=0.36`, `prop=keep \| clay` | 控制白模灰度及道具是否保留原色（如木枪杆 + 红缨） |
 
 #### 动作表演时间轴算子
@@ -92,7 +92,7 @@ dist_duel = 3.2
 | `act(...)` | `clip`, `dur=2.0`, `t=auto`, `blend=0.2`, `speed=1.0`, `root=keep_xz \| in_place \| reset`, `loop=false`, `clip_in=0`, `clip_out=`, `mirror=false`, `hand_pose=relaxed \| dance \| fist \| sword_finger \| open` | 播放动捕/内置片段；支持片段裁剪（`clip_in`/`clip_out`）、左右镜像（`mirror`）、手指造型预设（`hand_pose`）与自动 2-Bone 腿部 IK 脚底锁地防滑步；传 `t=` 时对齐绝对时刻 |
 | `hold(...)` | `dur=1.0` | 定格当前最后一帧姿势 |
 | `wait(...)` | `dur=1.0` | 原地待机推进时间游标（用于多人对戏错峰出手） |
-| `move_to(...)` | `at=(x,0,z)`, `dur=1.5`, `facing=auto \| deg`, `ease=smooth \| linear` | 显式走位位移（让原地动捕也能完成全场调度） |
+| `move_to(...)` | `at=(x,0,z)`, `dur=1.5`, `facing=auto \| deg`, `ease=smooth \| linear \| in \| out \| in_out` | 显式走位位移（让原地动捕也能完成全场调度） |
 
 ---
 
@@ -101,25 +101,25 @@ dist_duel = 3.2
 #### 相机基座与风格算子
 | 算子 | 参数 | 说明 |
 | :--- | :--- | :--- |
-| `cam(...)` | `lens=50`（支持 `35..85` 变焦）, `dutch=0`（别名 `roll`） | 创建相机；`dutch` 产生荷兰斜角压迫/失衡感 |
+| `cam(...)` | `lens=50`（支持 `35..85` 变焦）, `dutch=0`（别名 `roll`）, `shake=0.0` | 创建相机；`dutch` 产生荷兰斜角压迫/失衡感，`shake` 快捷设置手持幅度 |
 | `handheld(...)` | `amp=0.015`, `freq=1.6` | 真实肩扛/手持低频呼吸漂移（支持别名 `shake`） |
 | `speed(...)` | `rate`（如 `0.35` 升格慢放，或 `1.0..0.25..1.0` 速度曲线） | 镜头内时间变速 / 子弹时间 Speed Ramp（仅影响该镜头内世界时间流速，剪辑时长仍由 `cut` 决定） |
 
 #### 影视运镜算子（每个镜头选 1 个主运镜）
 | 算子 | 参数 | 说明 |
 | :--- | :--- | :--- |
-| `frame(...)` | `target`, `shot=ews \| ws \| mls \| ms \| mcu \| cu \| ecu`, `side=front \| front_left \| front_right \| left \| right \| back`, `angle=eye \| low \| high \| birds_eye`, `rule=center \| thirds_left \| thirds_right` | **语义景别自动构图**：按角色身高与焦段自动反算机位，保证三分法构图且不切头 |
+| `frame(...)` | `target`, `shot=ews \| ws \| mls \| ms \| mcu \| cu \| ecu`, `side=front \| front_left \| front_right \| left \| right \| back`, `angle=eye \| low \| high \| birds_eye`, `rule=center \| thirds_left \| thirds_right`, `pitch=<deg>` | **语义景别自动构图**：按角色身高与焦段自动反算机位，保证三分法构图且不切头（可用 `pitch=` 覆写俯仰角） |
 | `static(...)` | `at=(x,y,z)`, `look=target` | 精确固定机位 |
 | `track(...)` / `follow(...)` | `target`, `offset=(x,y,z)`, `lag=0.0` | 跟拍目标（`lag` 模拟云台阻尼延迟） |
 | `orbit(...)` | `target`, `r=3.6`, `yaw=-30..60`, `h=1.3` | 环绕运镜 |
-| `push(...)` / `dolly(...)` | `target`, `from=(x,y,z)`, `to=(x,y,z)`, `ease=smooth \| linear \| in \| out` | 轨道推拉运镜 |
+| `push(...)` / `dolly(...)` | `target`, `from=(x,y,z)`, `to=(x,y,z)`, `ease=smooth \| linear \| in \| out \| in_out` | 轨道推拉运镜 |
 | `truck(...)` | `target`, `lateral=-2.0..2.0`, `dist=3.2`, `h=1.35` | 横移滑轨运镜 |
 | `crane(...)` / `jib(...)` | `target`, `h=0.8..3.2`, `dist=3.8`, `yaw=0` | 摇臂升降大场面运镜 |
 | `pan(...)` | `at=(x,y,z)`, `yaw=-25..25`, `pitch=0` | 定点左右摇镜 |
 | `tilt(...)` | `at=(x,y,z)`, `pitch=-20..20`, `yaw=0` | 定点上下仰俯摇镜（如从枪尖摇至面部） |
 | `ots(...)` | `over=actor_a`, `look=actor_b`, `side=right \| left`, `dist=1.8`, `h=1.55` | 双人过肩镜头（Over-The-Shoulder） |
 | `dolly_zoom(...)` | `target`, `shot=ms`, `lens=28..85` | 希区柯克变焦（主体等大、背景透视压缩） |
-| `whip(...)` | `from=target_a`, `to=target_b`, `at=(x,y,z)`, `ease=in_out` | 快速甩镜切换焦点 |
+| `whip(...)` | `from=target_a`, `to=target_b`, `at=(x,y,z)`, `ease=smooth \| linear \| in \| out \| in_out` | 快速甩镜切换焦点 |
 
 > **景别缩写全称对照（别名互通）**：`ews`（`extreme_wide` 大远景）、`ws`（`wide` 全景）、`mls`（`cowboy` 七分身中全景）、`ms`（`medium` 中景）、`mcu`（`medium_cu` 中近景）、`cu`（`close_up` 特写）、`ecu`（`extreme_cu` 大特写）。
 
@@ -135,8 +135,8 @@ dist_duel = 3.2
 ### 4.5 内联导演查询语句（可选，对标 Forma `clearance` / `section`）
 写在脚本任意顶层位置，`misen check` 会将精确数值直接回显在诊断结果里：
 ```text
-distance(hero, rival, at=1.6)     # 返回 1.6s 时两角色最小水平/三维间距
-framing(shot2, hero)              # 返回 shot2 内 hero 的平均/最小在画占比与切头帧
+distance(hero, rival, at=1.6)     # 返回 1.6s 时两角色三维/水平间距
+framing(shot2, hero)              # 返回 shot2 内 hero 头部在画占比（百分比）
 ```
 
 ---
@@ -159,7 +159,7 @@ hero  = mannequin("male", at=(0, 0, 0))
       | equip("spear", hand=right, grip=two_hand)
       | tint(body=0.76, prop=keep)
       | act("martial_ready", dur=t_intro)
-      | act("file://mocap/spear_spin_jump.bvh", dur=t_leap, blend=0.25, root=keep_xz)
+      | act("spear_spin_jump", dur=t_leap, blend=0.25, root=keep_xz)
       | act("lunge_flourish", dur=t_finish, blend=0.20)
 
 # 3. 对手：关系定位在主角前方 3.2m 并自动面朝主角
@@ -198,14 +198,14 @@ framing(shot2, hero)
 
 ## 6. 解析与 `misen check` 校验契约
 
-1. **语法与类型错误（Exit 2）**：未定义变量、非法参数名、未知锚点、同一镜头混用多个互斥运镜、缺少 `cut`/`dissolve`。所有报错均含 `file:line:col` 与修正提示。
+1. **语法与类型错误（Exit 2）**：未定义变量、非法参数名、重复参数、未知锚点、同一镜头混用多个互斥运镜、缺少 `cut`/`dissolve`。语法报错含 `line:col` 与修正提示。
 2. **资产缺失（Exit 3）**：内置/本地人偶、道具或动作路径不存在时中止，并对内置库做编辑距离模糊匹配推荐候选名。
-3. **时间轴校验**：`cut` 区间重叠报 Exit 2；镜头之间存在空洞或超出动作总时长报 Warning。
+3. **时间轴校验**：`cut` 区间重叠报 Exit 2。
 4. **影视构图体检（默认 Warning，`--strict` 升级为 Exit 2）**：
    - 在画率 `< 95%` 或存在切头帧；
-   - 脚底穿地 `< -0.02m`；
+   - 脚底穿地 `< -0.05m`；
    - 硬切跨越双人连线或主运动轴的 180° 越轴线；
-   - 静景道具遮挡目标角色视线（V0.2）。
+   - 静景道具遮挡目标角色视线（路线图计划项）。
 
 ---
 

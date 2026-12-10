@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::Path;
 
 fn pad4(buf: &mut Vec<u8>, fill: u8) {
-    while !buf.len().is_multiple_of(4) {
+    while buf.len() % 4 != 0 {
         buf.push(fill);
     }
 }
@@ -28,7 +28,14 @@ pub fn export_animated_glb(
         }
     }
 
+    if mesh.vertices.is_empty() || mesh.indices.is_empty() {
+        return Err(MisenError::Render(
+            "cannot export GLB: scene mesh has no geometry".into(),
+        ));
+    }
+
     let ir = eval.ir();
+    let fps = fps.max(1);
     let duration = ir.total_duration();
     let aspect = ir.stage.aspect.ratio();
     let num_frames = (duration * fps as f32).round().max(2.0) as usize;
@@ -82,11 +89,12 @@ pub fn export_animated_glb(
             v.color[1].clamp(0.0, 1.0).powf(2.2),
             v.color[2].clamp(0.0, 1.0).powf(2.2),
         ]);
+        let remap = |j: u32| -> u16 { bone_remap.get(j as usize).copied().unwrap_or(0) };
         joints_u16.push([
-            bone_remap[v.joints[0] as usize],
-            bone_remap[v.joints[1] as usize],
-            bone_remap[v.joints[2] as usize],
-            bone_remap[v.joints[3] as usize],
+            remap(v.joints[0]),
+            remap(v.joints[1]),
+            remap(v.joints[2]),
+            remap(v.joints[3]),
         ]);
         weights.push(v.weights);
     }
@@ -142,6 +150,7 @@ pub fn export_animated_glb(
             }
             prev_joint_r[local_j] = Some(r);
             let s = if s.is_finite() { s } else { Vec3::ONE };
+            let tr = if tr.is_finite() { tr } else { Vec3::ZERO };
             joint_t[local_j].push(tr.to_array());
             joint_r[local_j].push(r.to_array());
             joint_s[local_j].push(s.to_array());
@@ -301,7 +310,7 @@ pub fn export_animated_glb(
     pad4(&mut bin, 0);
 
     let gltf_json = json!({
-        "asset": { "version": "2.0", "generator": "misen 0.1.0" },
+        "asset": { "version": "2.0", "generator": concat!("misen ", env!("CARGO_PKG_VERSION")) },
         "scene": 0,
         "scenes": [{ "name": "MisenPreviz", "nodes": scene_root_nodes }],
         "nodes": nodes,

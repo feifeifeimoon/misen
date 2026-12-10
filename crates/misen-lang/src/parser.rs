@@ -45,7 +45,13 @@ pub struct Parser {
 }
 
 impl Parser {
-    pub fn new(tokens: Vec<Token>) -> Self {
+    pub fn new(mut tokens: Vec<Token>) -> Self {
+        if tokens.is_empty() {
+            tokens.push(Token {
+                kind: TokenKind::Eof,
+                span: Span { line: 1, col: 1 },
+            });
+        }
         Self {
             tokens,
             pos: 0,
@@ -344,6 +350,13 @@ impl Parser {
                 };
                 self.advance(); // '='
                 let v = self.parse_expr()?;
+                if kw.iter().any(|(existing, _, _)| existing == &k) {
+                    return Err(self.err(
+                        ktok.span,
+                        format!("duplicate keyword argument '{k}'"),
+                        Some("specify each keyword argument at most once"),
+                    ));
+                }
                 kw.push((k, v, ktok.span));
             } else {
                 let sp = self.peek().span;
@@ -404,7 +417,9 @@ impl Parser {
                     stage.shadow = s.clamp(0.0, 1.0);
                 }
                 self.reject_unknown_kwargs(kw, &["grey", "shadow"])?;
-                let _ = (pos, span);
+                self.reject_extra_pos(pos, 0, name)?;
+                let _ = span;
+                self.consts.remove(lhs);
                 for st in &stages {
                     self.apply_stage_op(stage, st)?;
                 }
@@ -417,6 +432,7 @@ impl Parser {
                 span,
             } if name == "mannequin" || name == "actor" => {
                 self.reject_unknown_kwargs(kw, &["at", "yaw", "scale"])?;
+                self.reject_extra_pos(pos, 1, name)?;
                 let asset = self
                     .get_pos_str(pos, 0)
                     .ok_or_else(|| {
@@ -452,11 +468,12 @@ impl Parser {
             }
             Expr::Call {
                 ref name,
+                ref pos,
                 ref kw,
                 span,
-                ..
             } if name == "cam" => {
                 self.reject_unknown_kwargs(kw, &["lens", "dutch", "roll", "shake"])?;
+                self.reject_extra_pos(pos, 0, "cam")?;
                 let lens_mm = self
                     .get_kw_range(kw, "lens")?
                     .unwrap_or_else(|| RangeVal::constant(50.0));
@@ -477,6 +494,7 @@ impl Parser {
                     match st.name.as_str() {
                         "handheld" | "shake" => {
                             self.reject_unknown_kwargs(&st.kw, &["amp", "freq"])?;
+                            self.reject_extra_pos(&st.pos, 1, &st.name)?;
                             let amp = if let Some(v) = self.get_kw_num(&st.kw, "amp")? {
                                 v
                             } else if let Some((e, sp)) = st.pos.first() {
@@ -489,6 +507,7 @@ impl Parser {
                         }
                         "speed" => {
                             self.reject_unknown_kwargs(&st.kw, &[])?;
+                            self.reject_extra_pos(&st.pos, 1, "speed")?;
                             if let Some((e, sp)) = st.pos.first() {
                                 speed = self.eval_speed(e, *sp)?;
                             } else {
@@ -501,6 +520,7 @@ impl Parser {
                         }
                         "cut" => {
                             self.reject_unknown_kwargs(&st.kw, &["dur"])?;
+                            self.reject_extra_pos(&st.pos, 2, "cut")?;
                             if cut_span.is_some() {
                                 return Err(self.err(
                                     st.span,
@@ -528,6 +548,7 @@ impl Parser {
                         }
                         "dissolve" => {
                             self.reject_unknown_kwargs(&st.kw, &["dur", "over"])?;
+                            self.reject_extra_pos(&st.pos, 0, "dissolve")?;
                             if cut_span.is_some() {
                                 return Err(self.err(
                                     st.span,
@@ -547,6 +568,7 @@ impl Parser {
                         }
                         "fade_in" => {
                             self.reject_unknown_kwargs(&st.kw, &["dur"])?;
+                            self.reject_extra_pos(&st.pos, 1, "fade_in")?;
                             let d = if let Some(v) = self.get_kw_num(&st.kw, "dur")? {
                                 v
                             } else if let Some((e, sp)) = st.pos.first() {
@@ -558,6 +580,7 @@ impl Parser {
                         }
                         "fade_out" => {
                             self.reject_unknown_kwargs(&st.kw, &["dur"])?;
+                            self.reject_extra_pos(&st.pos, 1, "fade_out")?;
                             let d = if let Some(v) = self.get_kw_num(&st.kw, "dur")? {
                                 v
                             } else if let Some((e, sp)) = st.pos.first() {
@@ -595,6 +618,7 @@ impl Parser {
                     )
                 })?;
 
+                self.consts.remove(lhs);
                 shots.push(ShotSpec {
                     name: lhs.to_string(),
                     lens_mm,
@@ -737,7 +761,8 @@ impl Parser {
             }
             "light" => {
                 self.reject_unknown_kwargs(&st.kw, &["preset", "yaw", "pitch", "soft", "fill"])?;
-                if let Some(p) = self.get_kw_ident_or_str(&st.kw, "preset") {
+                self.reject_extra_pos(&st.pos, 0, "light")?;
+                if let Some(p) = self.get_kw_ident_or_str(&st.kw, "preset")? {
                     let preset = match p.as_str() {
                         "studio" => LightPreset::Studio,
                         "rembrandt" => LightPreset::Rembrandt,
@@ -769,13 +794,14 @@ impl Parser {
             }
             "prop" => {
                 self.reject_unknown_kwargs(&st.kw, &["at", "yaw", "scale", "on"])?;
+                self.reject_extra_pos(&st.pos, 1, "prop")?;
                 let asset = self
                     .get_pos_str(&st.pos, 0)
                     .ok_or_else(|| self.err(st.span, "prop(...) requires an asset string", None))?;
                 let at = self.get_kw_vec3(&st.kw, "at")?.unwrap_or(Vec3::ZERO);
                 let yaw_deg = self.get_kw_num(&st.kw, "yaw")?.unwrap_or(0.0);
                 let scale = self.get_kw_num(&st.kw, "scale")?.unwrap_or(1.0).max(0.01);
-                let on = self.get_kw_ident_or_str(&st.kw, "on");
+                let on = self.get_kw_ident_or_str(&st.kw, "on")?;
                 stage.props.push(PropSpec {
                     asset,
                     at,
@@ -787,12 +813,20 @@ impl Parser {
             }
             "box" | "wall" => {
                 self.reject_unknown_kwargs(&st.kw, &["at", "size", "yaw", "grey"])?;
+                self.reject_extra_pos(&st.pos, 0, &st.name)?;
                 let at = self
                     .get_kw_vec3(&st.kw, "at")?
                     .unwrap_or(Vec3::new(0.0, 1.0, 0.0));
                 let size = self
                     .get_kw_vec3(&st.kw, "size")?
                     .unwrap_or(Vec3::new(1.0, 2.0, 1.0));
+                if size.x <= 0.0 || size.y <= 0.0 || size.z <= 0.0 {
+                    return Err(self.err(
+                        st.span,
+                        format!("{} size components must be > 0 (got {:?})", st.name, size),
+                        Some("example: box(at=(0, 1.0, 0), size=(1.0, 2.0, 1.0))"),
+                    ));
+                }
                 let yaw_deg = self.get_kw_num(&st.kw, "yaw")?.unwrap_or(0.0);
                 let grey = self
                     .get_kw_num(&st.kw, "grey")?
@@ -807,6 +841,7 @@ impl Parser {
             }
             "wind" => {
                 self.reject_unknown_kwargs(&st.kw, &["dir", "speed", "gust"])?;
+                self.reject_extra_pos(&st.pos, 1, "wind")?;
                 if let Some(d) = self.get_kw_vec3(&st.kw, "dir")? {
                     stage.wind.dir = d;
                 }
@@ -837,16 +872,17 @@ impl Parser {
                     &st.kw,
                     &["front_of", "behind", "left_of", "right_of", "dist", "on"],
                 )?;
+                self.reject_extra_pos(&st.pos, 0, "place")?;
                 let dist = self.get_kw_num(&st.kw, "dist")?.unwrap_or(2.0);
-                let on_prop = self.get_kw_ident_or_str(&st.kw, "on");
-                let relation = if let Some(t) = self.get_kw_ident_or_str(&st.kw, "front_of") {
+                let on_prop = self.get_kw_ident_or_str(&st.kw, "on")?;
+                let relation = if let Some(t) = self.get_kw_ident_or_str(&st.kw, "front_of")? {
                     Some((RelationSide::FrontOf, t))
-                } else if let Some(t) = self.get_kw_ident_or_str(&st.kw, "behind") {
+                } else if let Some(t) = self.get_kw_ident_or_str(&st.kw, "behind")? {
                     Some((RelationSide::Behind, t))
-                } else if let Some(t) = self.get_kw_ident_or_str(&st.kw, "left_of") {
+                } else if let Some(t) = self.get_kw_ident_or_str(&st.kw, "left_of")? {
                     Some((RelationSide::LeftOf, t))
                 } else {
-                    self.get_kw_ident_or_str(&st.kw, "right_of")
+                    self.get_kw_ident_or_str(&st.kw, "right_of")?
                         .map(|t| (RelationSide::RightOf, t))
                 };
                 actor.place = Some(PlaceSpec {
@@ -858,6 +894,7 @@ impl Parser {
             }
             "face" => {
                 self.reject_unknown_kwargs(&st.kw, &[])?;
+                self.reject_extra_pos(&st.pos, 1, "face")?;
                 let target = st.pos.first().ok_or_else(|| {
                     self.err(
                         st.span,
@@ -870,6 +907,7 @@ impl Parser {
             }
             "look_at" => {
                 self.reject_unknown_kwargs(&st.kw, &[])?;
+                self.reject_extra_pos(&st.pos, 1, "look_at")?;
                 let target = st.pos.first().ok_or_else(|| {
                     self.err(
                         st.span,
@@ -882,6 +920,7 @@ impl Parser {
             }
             "wear" => {
                 self.reject_unknown_kwargs(&st.kw, &["grey", "color", "stiffness", "length"])?;
+                self.reject_extra_pos(&st.pos, 1, "wear")?;
                 let raw_kind = self
                     .get_pos_str(&st.pos, 0)
                     .or_else(|| self.get_pos_ident(&st.pos, 0))
@@ -922,10 +961,11 @@ impl Parser {
             }
             "equip" => {
                 self.reject_unknown_kwargs(&st.kw, &["hand", "grip", "offset", "rot"])?;
+                self.reject_extra_pos(&st.pos, 1, "equip")?;
                 let asset = self.get_pos_str(&st.pos, 0).ok_or_else(|| {
                     self.err(st.span, "equip(...) requires a prop asset string", None)
                 })?;
-                let hand = match self.get_kw_ident_or_str(&st.kw, "hand").as_deref() {
+                let hand = match self.get_kw_ident_or_str(&st.kw, "hand")?.as_deref() {
                     Some("left") => HandSide::Left,
                     Some("right") | None => HandSide::Right,
                     Some(other) => {
@@ -936,7 +976,7 @@ impl Parser {
                         ))
                     }
                 };
-                let grip = match self.get_kw_ident_or_str(&st.kw, "grip").as_deref() {
+                let grip = match self.get_kw_ident_or_str(&st.kw, "grip")?.as_deref() {
                     Some("two_hand") => GripKind::TwoHand,
                     Some("one_hand") | None => GripKind::OneHand,
                     Some(other) => {
@@ -960,13 +1000,14 @@ impl Parser {
             }
             "tint" => {
                 self.reject_unknown_kwargs(&st.kw, &["body", "joint", "prop"])?;
+                self.reject_extra_pos(&st.pos, 0, "tint")?;
                 if let Some(b) = self.get_kw_num(&st.kw, "body")? {
                     actor.tint.body = b.clamp(0.05, 0.98);
                 }
                 if let Some(j) = self.get_kw_num(&st.kw, "joint")? {
                     actor.tint.joint = j.clamp(0.05, 0.98);
                 }
-                if let Some(p) = self.get_kw_ident_or_str(&st.kw, "prop") {
+                if let Some(p) = self.get_kw_ident_or_str(&st.kw, "prop")? {
                     actor.tint.prop_mode = match p.as_str() {
                         "keep" => PropTintMode::Keep,
                         "clay" => PropTintMode::Clay,
@@ -997,6 +1038,7 @@ impl Parser {
                         "hand_pose",
                     ],
                 )?;
+                self.reject_extra_pos(&st.pos, 1, "act")?;
                 let clip = self.get_pos_str(&st.pos, 0).ok_or_else(|| {
                     self.err(
                         st.span,
@@ -1005,18 +1047,17 @@ impl Parser {
                     )
                 })?;
                 let dur = self.get_kw_num(&st.kw, "dur")?.unwrap_or(2.0).max(0.05);
-                let t_start =
-                    if self.get_kw_ident_or_str(&st.kw, "t").as_deref() == Some("auto") {
-                        None
-                    } else {
-                        self.get_kw_num(&st.kw, "t")?
-                    };
+                let t_start = if self.is_kw_ident(&st.kw, "t", "auto") {
+                    None
+                } else {
+                    self.get_kw_num(&st.kw, "t")?
+                };
                 let blend = self
                     .get_kw_num(&st.kw, "blend")?
                     .unwrap_or(0.2)
                     .clamp(0.0, dur * 0.45);
                 let speed = self.get_kw_num(&st.kw, "speed")?.unwrap_or(1.0).max(0.05);
-                let root = match self.get_kw_ident_or_str(&st.kw, "root").as_deref() {
+                let root = match self.get_kw_ident_or_str(&st.kw, "root")?.as_deref() {
                     Some("keep_xz") | None => RootMode::KeepXz,
                     Some("in_place") => RootMode::InPlace,
                     Some("reset") => RootMode::Reset,
@@ -1041,7 +1082,7 @@ impl Parser {
                     }
                 }
                 let mirror = self.get_kw_bool(&st.kw, "mirror")?.unwrap_or(false);
-                let hand_pose = match self.get_kw_ident_or_str(&st.kw, "hand_pose").as_deref() {
+                let hand_pose = match self.get_kw_ident_or_str(&st.kw, "hand_pose")?.as_deref() {
                     Some("relaxed") | None => HandPose::Relaxed,
                     Some("dance") => HandPose::Dance,
                     Some("fist") => HandPose::Fist,
@@ -1072,6 +1113,7 @@ impl Parser {
             }
             "hold" => {
                 self.reject_unknown_kwargs(&st.kw, &["dur"])?;
+                self.reject_extra_pos(&st.pos, 1, "hold")?;
                 let dur = if let Some(v) = self.get_kw_num(&st.kw, "dur")? {
                     v
                 } else if let Some((e, sp)) = st.pos.first() {
@@ -1085,6 +1127,7 @@ impl Parser {
             }
             "wait" => {
                 self.reject_unknown_kwargs(&st.kw, &["dur"])?;
+                self.reject_extra_pos(&st.pos, 1, "wait")?;
                 let dur = if let Some(v) = self.get_kw_num(&st.kw, "dur")? {
                     v
                 } else if let Some((e, sp)) = st.pos.first() {
@@ -1098,16 +1141,16 @@ impl Parser {
             }
             "move_to" => {
                 self.reject_unknown_kwargs(&st.kw, &["at", "dur", "facing", "ease"])?;
+                self.reject_extra_pos(&st.pos, 0, "move_to")?;
                 let at = self
                     .get_kw_vec3(&st.kw, "at")?
                     .ok_or_else(|| self.err(st.span, "move_to(...) requires at=(x,y,z)", None))?;
                 let dur = self.get_kw_num(&st.kw, "dur")?.unwrap_or(1.5).max(0.05);
-                let facing_deg =
-                    if self.get_kw_ident_or_str(&st.kw, "facing").as_deref() == Some("auto") {
-                        None
-                    } else {
-                        self.get_kw_num(&st.kw, "facing")?
-                    };
+                let facing_deg = if self.is_kw_ident(&st.kw, "facing", "auto") {
+                    None
+                } else {
+                    self.get_kw_num(&st.kw, "facing")?
+                };
                 let ease = self.parse_ease_kw(&st.kw, st.span)?;
                 actor.timeline.push(ActorOp::MoveTo {
                     at,
@@ -1131,15 +1174,14 @@ impl Parser {
         match st.name.as_str() {
             "frame" => {
                 self.reject_unknown_kwargs(&st.kw, &["shot", "side", "angle", "rule", "pitch"])?;
-                let shot = self.parse_shot_size(
-                    self.get_kw_ident_or_str(&st.kw, "shot").as_deref().unwrap_or("ms"),
-                    st.span,
-                )?;
+                self.reject_extra_pos(&st.pos, 1, "frame")?;
+                let shot_str = self.get_kw_ident_or_str(&st.kw, "shot")?;
+                let shot = self.parse_shot_size(shot_str.as_deref().unwrap_or("ms"), st.span)?;
                 let t = st.pos.first().ok_or_else(|| {
                     self.err(st.span, "frame(target, shot=...) requires a target actor", None)
                 })?;
                 let target = self.eval_target_ref(&t.0, t.1, shot.default_anchor())?;
-                let side = match self.get_kw_ident_or_str(&st.kw, "side").as_deref() {
+                let side = match self.get_kw_ident_or_str(&st.kw, "side")?.as_deref() {
                     Some("front") | None => FrameSide::Front,
                     Some("front_left") => FrameSide::FrontLeft,
                     Some("front_right") => FrameSide::FrontRight,
@@ -1154,7 +1196,7 @@ impl Parser {
                         ))
                     }
                 };
-                let angle = match self.get_kw_ident_or_str(&st.kw, "angle").as_deref() {
+                let angle = match self.get_kw_ident_or_str(&st.kw, "angle")?.as_deref() {
                     Some("eye") | None => CameraAngle::Eye,
                     Some("low") => CameraAngle::Low,
                     Some("high") => CameraAngle::High,
@@ -1167,7 +1209,7 @@ impl Parser {
                         ))
                     }
                 };
-                let rule = match self.get_kw_ident_or_str(&st.kw, "rule").as_deref() {
+                let rule = match self.get_kw_ident_or_str(&st.kw, "rule")?.as_deref() {
                     Some("center") | None => ComposeRule::Center,
                     Some("thirds_left") => ComposeRule::ThirdsLeft,
                     Some("thirds_right") => ComposeRule::ThirdsRight,
@@ -1191,6 +1233,7 @@ impl Parser {
             }
             "static" => {
                 self.reject_unknown_kwargs(&st.kw, &["at", "look"])?;
+                self.reject_extra_pos(&st.pos, 0, "static")?;
                 let at = self
                     .get_kw_vec3(&st.kw, "at")?
                     .unwrap_or(Vec3::new(0.0, 1.5, 3.5));
@@ -1203,6 +1246,7 @@ impl Parser {
             }
             "track" | "follow" => {
                 self.reject_unknown_kwargs(&st.kw, &["offset", "lag"])?;
+                self.reject_extra_pos(&st.pos, 1, &st.name)?;
                 let t = st.pos.first().ok_or_else(|| {
                     self.err(st.span, "track(target, offset=...) requires a target", None)
                 })?;
@@ -1215,6 +1259,7 @@ impl Parser {
             }
             "orbit" => {
                 self.reject_unknown_kwargs(&st.kw, &["r", "yaw", "h"])?;
+                self.reject_extra_pos(&st.pos, 1, "orbit")?;
                 let t = st.pos.first().ok_or_else(|| {
                     self.err(st.span, "orbit(target, r=..., yaw=a..b, h=...) requires a target", None)
                 })?;
@@ -1233,6 +1278,7 @@ impl Parser {
             }
             "push" | "dolly" => {
                 self.reject_unknown_kwargs(&st.kw, &["from", "to", "ease"])?;
+                self.reject_extra_pos(&st.pos, 1, &st.name)?;
                 let t = st.pos.first().ok_or_else(|| {
                     self.err(st.span, "push(target, from=..., to=...) requires a target", None)
                 })?;
@@ -1253,6 +1299,7 @@ impl Parser {
             }
             "truck" => {
                 self.reject_unknown_kwargs(&st.kw, &["lateral", "dist", "h"])?;
+                self.reject_extra_pos(&st.pos, 1, "truck")?;
                 let t = st.pos.first().ok_or_else(|| {
                     self.err(st.span, "truck(target, lateral=a..b, dist=...) requires a target", None)
                 })?;
@@ -1271,6 +1318,7 @@ impl Parser {
             }
             "crane" | "jib" => {
                 self.reject_unknown_kwargs(&st.kw, &["h", "dist", "yaw"])?;
+                self.reject_extra_pos(&st.pos, 1, &st.name)?;
                 let t = st.pos.first().ok_or_else(|| {
                     self.err(st.span, "crane(target, h=a..b, dist=...) requires a target", None)
                 })?;
@@ -1291,6 +1339,7 @@ impl Parser {
             }
             "pan" => {
                 self.reject_unknown_kwargs(&st.kw, &["at", "yaw", "pitch"])?;
+                self.reject_extra_pos(&st.pos, 0, "pan")?;
                 let at = self
                     .get_kw_vec3(&st.kw, "at")?
                     .unwrap_or(Vec3::new(0.0, 1.5, 3.5));
@@ -1302,6 +1351,7 @@ impl Parser {
             }
             "tilt" => {
                 self.reject_unknown_kwargs(&st.kw, &["at", "pitch", "yaw"])?;
+                self.reject_extra_pos(&st.pos, 0, "tilt")?;
                 let at = self
                     .get_kw_vec3(&st.kw, "at")?
                     .unwrap_or(Vec3::new(0.0, 1.5, 3.5));
@@ -1313,13 +1363,14 @@ impl Parser {
             }
             "ots" => {
                 self.reject_unknown_kwargs(&st.kw, &["over", "look", "side", "dist", "h"])?;
-                let over = self.get_kw_ident_or_str(&st.kw, "over").ok_or_else(|| {
+                self.reject_extra_pos(&st.pos, 0, "ots")?;
+                let over = self.get_kw_ident_or_str(&st.kw, "over")?.ok_or_else(|| {
                     self.err(st.span, "ots(...) requires over=<actor>", None)
                 })?;
-                let look = self.get_kw_ident_or_str(&st.kw, "look").ok_or_else(|| {
+                let look = self.get_kw_ident_or_str(&st.kw, "look")?.ok_or_else(|| {
                     self.err(st.span, "ots(...) requires look=<actor>", None)
                 })?;
-                let side = match self.get_kw_ident_or_str(&st.kw, "side").as_deref() {
+                let side = match self.get_kw_ident_or_str(&st.kw, "side")?.as_deref() {
                     Some("left") => HandSide::Left,
                     Some("right") | None => HandSide::Right,
                     Some(other) => {
@@ -1342,10 +1393,9 @@ impl Parser {
             }
             "dolly_zoom" => {
                 self.reject_unknown_kwargs(&st.kw, &["shot", "lens"])?;
-                let shot = self.parse_shot_size(
-                    self.get_kw_ident_or_str(&st.kw, "shot").as_deref().unwrap_or("ms"),
-                    st.span,
-                )?;
+                self.reject_extra_pos(&st.pos, 1, "dolly_zoom")?;
+                let shot_str = self.get_kw_ident_or_str(&st.kw, "shot")?;
+                let shot = self.parse_shot_size(shot_str.as_deref().unwrap_or("ms"), st.span)?;
                 let t = st.pos.first().ok_or_else(|| {
                     self.err(st.span, "dolly_zoom(target, shot=..., lens=a..b) requires a target", None)
                 })?;
@@ -1357,6 +1407,7 @@ impl Parser {
             }
             "whip" => {
                 self.reject_unknown_kwargs(&st.kw, &["from", "to", "at", "ease"])?;
+                self.reject_extra_pos(&st.pos, 0, "whip")?;
                 let (fe, fsp) = self.get_kw_expr(&st.kw, "from").ok_or_else(|| {
                     self.err(st.span, "whip(...) requires from=<target>", None)
                 })?;
@@ -1403,7 +1454,7 @@ impl Parser {
         kw: &[(String, Expr, Span)],
         span: Span,
     ) -> Result<EaseKind, MisenError> {
-        match self.get_kw_ident_or_str(kw, "ease").as_deref() {
+        match self.get_kw_ident_or_str(kw, "ease")?.as_deref() {
             Some("smooth") | None => Ok(EaseKind::Smooth),
             Some("linear") => Ok(EaseKind::Linear),
             Some("in") => Ok(EaseKind::In),
@@ -1460,7 +1511,8 @@ impl Parser {
 
     fn eval_num(&self, e: &Expr, span: Span) -> Result<f32, MisenError> {
         match e {
-            Expr::Number(n) => Ok(*n),
+            Expr::Number(n) if n.is_finite() => Ok(*n),
+            Expr::Number(_) => Err(self.err(span, "non-finite numeric value (NaN/Inf)", None)),
             Expr::Ident(name) => Err(self.err(
                 span,
                 format!("undefined numeric variable '{name}'"),
@@ -1593,10 +1645,26 @@ impl Parser {
         }
     }
 
-    fn get_kw_ident_or_str(&self, kw: &[(String, Expr, Span)], name: &str) -> Option<String> {
-        match self.get_kw_expr(kw, name).map(|(e, _)| e) {
-            Some(Expr::Ident(s)) | Some(Expr::String(s)) => Some(s.clone()),
-            _ => None,
+    fn is_kw_ident(&self, kw: &[(String, Expr, Span)], name: &str, expected: &str) -> bool {
+        matches!(
+            self.get_kw_expr(kw, name).map(|(e, _)| e),
+            Some(Expr::Ident(s)) | Some(Expr::String(s)) if s == expected
+        )
+    }
+
+    fn get_kw_ident_or_str(
+        &self,
+        kw: &[(String, Expr, Span)],
+        name: &str,
+    ) -> Result<Option<String>, MisenError> {
+        match self.get_kw_expr(kw, name) {
+            Some((Expr::Ident(s), _)) | Some((Expr::String(s), _)) => Ok(Some(s.clone())),
+            Some((_, sp)) => Err(self.err(
+                sp,
+                format!("'{name}' expects an identifier or string"),
+                None,
+            )),
+            None => Ok(None),
         }
     }
 
@@ -1614,6 +1682,22 @@ impl Parser {
         }
     }
 
+    fn reject_extra_pos(
+        &self,
+        pos: &[(Expr, Span)],
+        max_pos: usize,
+        op_name: &str,
+    ) -> Result<(), MisenError> {
+        if let Some((_, sp)) = pos.get(max_pos) {
+            return Err(self.err(
+                *sp,
+                format!("unexpected positional argument in {op_name}(...)"),
+                Some("pass options as keyword arguments (e.g. name=value); run `misen spec` for syntax"),
+            ));
+        }
+        Ok(())
+    }
+
     fn reject_unknown_kwargs(
         &self,
         kw: &[(String, Expr, Span)],
@@ -1621,11 +1705,12 @@ impl Parser {
     ) -> Result<(), MisenError> {
         for (k, _, sp) in kw {
             if !allowed.contains(&k.as_str()) {
-                return Err(self.err(
-                    *sp,
-                    format!("unknown keyword argument '{k}'"),
-                    Some(&format!("allowed kwargs here: {}", allowed.join(", "))),
-                ));
+                let hint = if allowed.is_empty() {
+                    "this operator accepts no keyword arguments".to_string()
+                } else {
+                    format!("allowed kwargs here: {}", allowed.join(", "))
+                };
+                return Err(self.err(*sp, format!("unknown keyword argument '{k}'"), Some(&hint)));
             }
         }
         Ok(())

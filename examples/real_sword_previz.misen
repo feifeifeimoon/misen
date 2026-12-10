@@ -22,7 +22,7 @@ shot1 = cam(lens=60)
       | cut(dur=t_idle) | fade_in(0.2)
 
 shot2 = cam(lens=38)
-      | orbit(hero.chest, r=2.9, yaw=-25..55, h=1.25)
+      | orbit(hero.chest, r=2.9, yaw=12..65, h=1.25)
       | speed(1.0..0.40..1.0)
       | cut(dur=t_slash1)
 

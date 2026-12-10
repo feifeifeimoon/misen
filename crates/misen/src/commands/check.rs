@@ -25,10 +25,10 @@ pub struct CheckArgs {
 
 pub fn run(args: CheckArgs) -> Result<i32, MisenError> {
     if args.fps == 0 || args.fps > 240 {
-        return Err(MisenError::Render(format!(
-            "invalid --fps {} (expected 1..=240)",
-            args.fps
-        )));
+        return Err(MisenError::Semantic {
+            message: format!("invalid --fps {} (expected 1..=240)", args.fps),
+            hint: Some("pass e.g. --fps 30".into()),
+        });
     }
     let (src, base_dir) = load_script(&args.input)?;
     let ir = parse_misen(&src)?;

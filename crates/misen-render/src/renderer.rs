@@ -43,6 +43,14 @@ struct StagingSlot {
     normal: wgpu::Buffer,
 }
 
+#[derive(Default)]
+struct SlotMapState {
+    sub: Option<wgpu::SubmissionIndex>,
+    clay_rx: Option<std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>>,
+    depth_rx: Option<std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>>,
+    normal_rx: Option<std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>>,
+}
+
 pub struct HeadlessRenderer {
     pub adapter_name: String,
     pub backend_name: String,
@@ -92,7 +100,7 @@ pub struct HeadlessRenderer {
 
     /// Ping-pong A/B staging slots to overlap GPU rendering with CPU readback + FFmpeg encoding
     slots: [StagingSlot; 2],
-    slot_subs: [std::cell::RefCell<Option<wgpu::SubmissionIndex>>; 2],
+    slot_states: [std::cell::RefCell<SlotMapState>; 2],
 }
 
 fn light_dir_from_spec(light: &LightSpec) -> Vec3 {
@@ -123,6 +131,11 @@ impl HeadlessRenderer {
         height: u32,
         _stage: &StageSpec,
     ) -> Result<Self, MisenError> {
+        if width == 0 || height == 0 {
+            return Err(MisenError::Render(format!(
+                "invalid render resolution {width}x{height} (width and height must be > 0)"
+            )));
+        }
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::PRIMARY,
             ..Default::default()
@@ -156,6 +169,13 @@ impl HeadlessRenderer {
             None,
         ))
         .map_err(|e| MisenError::Render(format!("request_device failed: {e}")))?;
+
+        let max_dim = device.limits().max_texture_dimension_2d;
+        if width > max_dim || height > max_dim {
+            return Err(MisenError::Render(format!(
+                "render resolution {width}x{height} exceeds GPU max_texture_dimension_2d ({max_dim})"
+            )));
+        }
 
         let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("scene-vb"),
@@ -870,7 +890,10 @@ impl HeadlessRenderer {
             clay_out_tex,
             clay_out_view,
             slots,
-            slot_subs: [std::cell::RefCell::new(None), std::cell::RefCell::new(None)],
+            slot_states: [
+                std::cell::RefCell::new(SlotMapState::default()),
+                std::cell::RefCell::new(SlotMapState::default()),
+            ],
         })
     }
 
@@ -1264,15 +1287,64 @@ impl HeadlessRenderer {
         }
 
         let sub_idx = self.queue.submit(Some(encoder.finish()));
-        *self.slot_subs[slot_idx & 1].borrow_mut() = Some(sub_idx);
 
         // Kick off async map immediately so GPU completion overlaps with next submission!
-        slot.clay.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        if need_depth {
-            slot.depth.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        }
-        if need_normal {
-            slot.normal.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let (clay_tx, clay_rx) = std::sync::mpsc::channel();
+        slot.clay
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |res| {
+                let _ = clay_tx.send(res);
+            });
+        let depth_rx = if need_depth {
+            let (tx, rx) = std::sync::mpsc::channel();
+            slot.depth
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, move |res| {
+                    let _ = tx.send(res);
+                });
+            Some(rx)
+        } else {
+            None
+        };
+        let normal_rx = if need_normal {
+            let (tx, rx) = std::sync::mpsc::channel();
+            slot.normal
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, move |res| {
+                    let _ = tx.send(res);
+                });
+            Some(rx)
+        } else {
+            None
+        };
+
+        *self.slot_states[slot_idx & 1].borrow_mut() = SlotMapState {
+            sub: Some(sub_idx),
+            clay_rx: Some(clay_rx),
+            depth_rx,
+            normal_rx,
+        };
+    }
+
+    fn await_map(
+        &self,
+        rx: Option<std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>>,
+        label: &str,
+    ) {
+        let Some(rx) = rx else {
+            return;
+        };
+        loop {
+            match rx.try_recv() {
+                Ok(Ok(())) => return,
+                Ok(Err(e)) => panic!("wgpu staging buffer map failed ({label}): {e}"),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    panic!("wgpu staging buffer map callback dropped ({label})")
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.device.poll(wgpu::Maintain::Wait);
+                }
+            }
         }
     }
 
@@ -1283,12 +1355,21 @@ impl HeadlessRenderer {
         need_normal: bool,
     ) -> RenderedTargets {
         let idx = slot_idx & 1;
-        if let Some(sub) = self.slot_subs[idx].borrow_mut().take() {
+        let state = std::mem::take(&mut *self.slot_states[idx].borrow_mut());
+        if let Some(sub) = state.sub {
             self.device
                 .poll(wgpu::Maintain::WaitForSubmissionIndex(sub));
         } else {
             self.device.poll(wgpu::Maintain::Wait);
         }
+        self.await_map(state.clay_rx, "clay");
+        if need_depth {
+            self.await_map(state.depth_rx, "depth");
+        }
+        if need_normal {
+            self.await_map(state.normal_rx, "normal");
+        }
+
         let slot = &self.slots[idx];
 
         let clay = self.unpack_rgba(&slot.clay.slice(..).get_mapped_range());

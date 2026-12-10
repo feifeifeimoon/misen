@@ -2,6 +2,7 @@
 name = "misen-assets"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Built-in CC0 mannequins, props, and core motion metadata for Misen"
 

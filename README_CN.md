@@ -10,13 +10,13 @@
 
 **纯 Rust 编写的轻量级 3D 分镜与动作预演工具。**
 
-*写十几行脚本，几秒钟生成带物理布料模拟的白模（`clay`）、深度（`depth`）、法线（`normal`）和骨架（`pose`）四路视频 —— 单文件仅 8.7 MB，无需安装 Blender。*
+*写十几行脚本，几秒钟生成带物理布料模拟的白模（`clay`）、深度（`depth`）、法线（`normal`）和骨架（`pose`）四路视频 —— 单文件仅 8.8 MB，无需安装 Blender。*
 
 [![CI](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml/badge.svg)](https://github.com/feifeifeimoon/misen/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/misen-3d.svg?logo=npm)](https://www.npmjs.com/package/misen-3d)
 [![Rust](https://img.shields.io/badge/rust-1.82%2B-orange.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#开源协议)
-[![Binary Size](https://img.shields.io/badge/single%20binary-8.70%20MB-brightgreen.svg)](#性能测试)
+[![Binary Size](https://img.shields.io/badge/single%20binary-8.84%20MB-brightgreen.svg)](#性能测试)
 [![Rendering](https://img.shields.io/badge/backend-wgpu%20(Vulkan%2FMetal%2FDX12)-purple.svg)](https://wgpu.rs)
 
 [English](README.md) · **简体中文**
@@ -37,7 +37,7 @@ Misen 的名字来自电影术语 *mise-en-scène*（场面调度）。
 
 在做 AI 视频生成或重绘（如可灵、即梦、Wan、ComfyUI）时，如果想精准控制人物动作和运镜，通常需要用 Blender 搭场景、写脚本来导出参考视频——环境动辄上 GB，对 AI Agent 也很难用。
 
-**Misen** 用一个 8.7 MB 的纯 Rust 命令行工具替代这套重型流程。无论是人还是大模型，只需写十几行 **`.misen`** 脚本，就能排好背景、角色动作与多机位镜头：
+**Misen** 用一个 8.8 MB 的纯 Rust 命令行工具替代这套重型流程。无论是人还是大模型，只需写十几行 **`.misen`** 脚本，就能排好背景、角色动作与多机位镜头：
 
 ```misen
 # 1. 设置影棚背景墙、布光与可选风场
@@ -63,12 +63,12 @@ shot2 = cam(lens=76) | orbit(hero.chest,   r=4.1, yaw=6..24, h=1.34) | cut(dur=2
 
 ## 为什么用 Misen？
 
-- **8.7 MB 单文件，开箱即用** —— 内置男女两套 53 骨骼白模人偶（`male` / `female`，CC0 协议）、12 段常用战斗与移动动作、完整的 24 秒八段锦，以及 222 KB 的 [NeDO](https://zhoujingyu.com/nedo/) 神经布料求解器。无需安装 Blender、Python 或任何深度学习框架。
+- **8.8 MB 单文件，开箱即用** —— 内置男女两套 53 骨骼白模人偶（`male` / `female`，CC0 协议）、12 段常用战斗与移动动作、完整的 24 秒八段锦，以及 222 KB 的 [NeDO](https://zhoujingyu.com/nedo/) 神经布料求解器。无需安装 Blender、Python 或任何深度学习框架。
 - **内置 NeDO 神经布料与风场（`wear` / `wind`）** —— 纯 Rust 驱动 11.4 万参数学习型物理优化器，一行语法即可穿戴零穿模的披风（`cloak`）、长裙（`skirt`）或飘带（`ribbon`），自动输出双面法线与软阴影，大幅提升古风/武侠/舞蹈 AI 视频重绘的一致性（未穿戴时零开销）。
 - **画面干净，一次出四路参考** —— 内置影棚无缝背景墙、柔光阴影、环境光遮蔽（SSAO）与 4× 抗锯齿，一次渲染即可同步输出 `clay`、`depth`、`normal`、`pose`，可直接用于 ControlNet 和视频重绘。
 - **对 AI Agent 友好** —— 自带 [`SKILL.md`](skills/misen/SKILL.md) 使用指南和 [GBNF 语法文件](grammar/misen_pipe.gbnf)（`misen spec --gbnf`），配合毫秒级 JSON 构图检查（`misen check --json`）与九宫格预览图，Agent 可以自己写脚本、查问题、看图改镜头。
 - **动作自然，不滑步、不僵硬** —— 内置 5 种手型（放松、兰花指、握拳、剑指、张开），支持脚底防滑步锁定（腿部 IK）、动作间平滑过渡以及双手持握武器。
-- **纯 CPU 导出动画 `.glb`** —— 无需显卡即可导出带完整骨骼动画和相机的标准 `.glb` 文件（`--glb out.glb`），可直接播放预览或导入 Blender、Unreal、Three.js 继续制作。
+- **纯 CPU 导出动画 `.glb`** —— 无需显卡即可导出带完整骨骼动画、道具与相机轨迹的标准 `.glb` 文件（`--glb out.glb`），可直接播放预览或导入 Blender、Unreal、Three.js 继续制作*（注：神经布料模拟网格与镜头变焦动画目前在 MP4 / 联系表通道渲染，暂未烘焙进 `.glb`）*。
 
 ---
 
@@ -228,7 +228,7 @@ Misen 内置了 Agent Skill（[`skills/misen/SKILL.md`](skills/misen/SKILL.md)�
 
 | 测试项 | Misen（`wgpu`，4× 抗锯齿 + SSAO） | 无头 Blender（参考） |
 | :--- | :--- | :--- |
-| **单文件体积** | **8.70 MB**（含双人偶、12 段动作与 NeDO 权重） | ~953 MB（缩小约 110 倍） |
+| **单文件体积** | **8.84 MB**（含双人偶、12 段动作与 NeDO 权重） | ~953 MB（缩小约 108 倍） |
 | **首次启动耗时** | **125–150 ms** | ~1,300+ ms（提速约 10 倍） |
 | **构图与动作检查（纯 CPU）** | **1.77 ms**（315 帧）/ **4.15 ms**（720 帧） | 需手写 `bpy` 脚本 |
 | **3×3 九宫格预览图（960×540）** | **138–152 ms** | 数秒 |

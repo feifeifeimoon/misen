@@ -15,7 +15,12 @@ pub fn load_script(input: &str) -> Result<(String, PathBuf), MisenError> {
         Ok((buf, cwd))
     } else {
         let p = Path::new(input);
-        let text = std::fs::read_to_string(p)?;
+        let text = std::fs::read_to_string(p).map_err(|e| {
+            MisenError::Io(std::io::Error::new(
+                e.kind(),
+                format!("failed to read '{}': {e}", p.display()),
+            ))
+        })?;
         let base = p
             .parent()
             .filter(|d| !d.as_os_str().is_empty())

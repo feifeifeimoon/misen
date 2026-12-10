@@ -95,7 +95,8 @@ fn apply_velocity_motion_blur(uv: vec2<f32>, center_rgb: vec3<f32>, center_depth
         return center_rgb;
     }
 
-    // Check center & 4 small neighborhood taps for dominant foreground velocity (handles thin sword blades cleanly!)
+    // Check center & 4 small neighborhood taps for dominant foreground velocity (depth-gated so fast
+    // background motion cannot bleed onto static foreground pillars/boxes!)
     let texel = p.params.xy;
     var vel = textureSampleLevel(vel_tex, lin_sampler, uv, 0.0).xy;
     var best_speed = dot(vel, vel);
@@ -103,6 +104,10 @@ fn apply_velocity_motion_blur(uv: vec2<f32>, center_rgb: vec3<f32>, center_depth
         let dx = select(-2.5, 2.5, (k & 1) != 0);
         let dy = select(-2.5, 2.5, (k & 2) != 0);
         let nuv = clamp(uv + vec2<f32>(dx, dy) * texel, vec2<f32>(0.001), vec2<f32>(0.999));
+        let n_depth = textureSampleLevel(clay_hdr_tex, lin_sampler, nuv, 0.0).a;
+        if (center_depth > 0.05 && n_depth > center_depth + 0.35) {
+            continue;
+        }
         let nv = textureSampleLevel(vel_tex, lin_sampler, nuv, 0.0).xy;
         let sp = dot(nv, nv);
         if (sp > best_speed) {

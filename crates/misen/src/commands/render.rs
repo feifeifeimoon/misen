@@ -64,33 +64,43 @@ fn parse_size(raw: &str) -> Result<(u32, u32), MisenError> {
     let (w, h) = raw
         .split_once('x')
         .or_else(|| raw.split_once('X'))
-        .ok_or_else(|| {
-            MisenError::Render(format!(
-                "invalid --size '{raw}' (expected WxH like 1280x720)"
-            ))
+        .ok_or_else(|| MisenError::Semantic {
+            message: format!("invalid --size '{raw}'"),
+            hint: Some("expected WxH like 1280x720".into()),
         })?;
-    let w: u32 = w
-        .parse()
-        .map_err(|_| MisenError::Render(format!("invalid width in --size '{raw}'")))?;
-    let h: u32 = h
-        .parse()
-        .map_err(|_| MisenError::Render(format!("invalid height in --size '{raw}'")))?;
+    let w: u32 = w.parse().map_err(|_| MisenError::Semantic {
+        message: format!("invalid width in --size '{raw}'"),
+        hint: Some("expected WxH like 1280x720".into()),
+    })?;
+    let h: u32 = h.parse().map_err(|_| MisenError::Semantic {
+        message: format!("invalid height in --size '{raw}'"),
+        hint: Some("expected WxH like 1280x720".into()),
+    })?;
+    if w == 0 || h == 0 || w > 8192 || h > 8192 {
+        return Err(MisenError::Semantic {
+            message: format!("--size '{raw}' out of range (expected 64..=8192 per side)"),
+            hint: Some("example: --size 1280x720".into()),
+        });
+    }
     // Ensure even dimensions for yuv420p H.264
     Ok((w.max(64) & !1, h.max(64) & !1))
 }
 
 pub fn run(args: RenderArgs) -> Result<i32, MisenError> {
     if args.fps == 0 || args.fps > 240 {
-        return Err(MisenError::Render(format!(
-            "invalid --fps {} (expected 1..=240)",
-            args.fps
-        )));
+        return Err(MisenError::Semantic {
+            message: format!("invalid --fps {} (expected 1..=240)", args.fps),
+            hint: Some("pass e.g. --fps 30".into()),
+        });
     }
     if args.out.is_none() && args.sheet.is_none() && args.glb.is_none() {
-        return Err(MisenError::Render(
-            "specify at least one output: `-o clay.mp4`, `-o out/ --passes ...`, `--sheet review.png`, or `--glb previz.glb`"
-                .into(),
-        ));
+        return Err(MisenError::Semantic {
+            message: "no output target specified".into(),
+            hint: Some(
+                "specify at least one of `-o clay.mp4`, `-o out/ --passes ...`, `--sheet review.png`, or `--glb previz.glb`"
+                    .into(),
+            ),
+        });
     }
 
     let (src, base_dir) = load_script(&args.input)?;

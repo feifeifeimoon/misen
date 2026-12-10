@@ -45,8 +45,8 @@ shot2 = cam(lens=35)
       | speed(1.0..0.45..1.0)
       | cut(dur=t_clash)
 
-shot3 = cam(lens=62, dutch=4)
-      | frame(hero, shot=mcu, side=front_right, angle=low, rule=thirds_left)
+shot3 = cam(lens=58, dutch=4)
+      | frame(hero, shot=ms, side=front_right, angle=low, rule=thirds_left)
       | cut(dur=t_counter) | fade_out(0.30)
 
 distance(hero, rival, at=t_standoff)

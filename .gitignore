@@ -11,3 +11,7 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+# npm packaging / local installs
+node_modules/
+*.tgz

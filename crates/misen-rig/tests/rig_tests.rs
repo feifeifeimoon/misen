@@ -780,3 +780,106 @@ fn native_spear_two_hand_grip_holds_shaft_across_palm_with_both_hands() {
         );
     }
 }
+
+#[test]
+fn forward_place_ref_and_multi_actor_diagnostics_work() {
+    let reg = AssetRegistry::new(".");
+    let prov = DefaultMotionProvider::new(&reg);
+    let ir = misen_core::StageIR {
+        stage: Default::default(),
+        actors: vec![
+            // Declared BEFORE anchor_actor, referencing it via forward place(...)
+            misen_core::ActorSpec {
+                name: "hero".into(),
+                asset: "capsule".into(),
+                at: Vec3::ZERO,
+                yaw_deg: 0.0,
+                scale: 1.0,
+                place: Some(misen_core::PlaceSpec {
+                    relation: Some((misen_core::RelationSide::FrontOf, "rival".into())),
+                    dist: 2.5,
+                    on_prop: None,
+                }),
+                face: None,
+                look_at: None,
+                equips: vec![],
+                garments: vec![],
+                tint: Default::default(),
+                timeline: vec![misen_core::ActorOp::Hold { dur: 2.0 }],
+            },
+            misen_core::ActorSpec {
+                name: "rival".into(),
+                asset: "capsule".into(),
+                at: Vec3::new(3.0, 0.0, 1.0),
+                yaw_deg: 0.0,
+                scale: 1.0,
+                place: None,
+                face: None,
+                look_at: None,
+                equips: vec![],
+                garments: vec![],
+                tint: Default::default(),
+                timeline: vec![misen_core::ActorOp::Hold { dur: 2.0 }],
+            },
+        ],
+        shots: vec![
+            // Shot 1 frames hero; Shot 2 cuts to rival 2.5m away — neither should falsely clip!
+            misen_core::ShotSpec {
+                name: "shot1".into(),
+                lens_mm: misen_core::RangeVal::constant(50.0),
+                dutch_deg: 0.0,
+                handheld: None,
+                speed: misen_core::SpeedRamp::default(),
+                movement: misen_core::CameraMove::Frame {
+                    target: misen_core::TargetRef::ActorAnchor {
+                        actor: "hero".into(),
+                        anchor: misen_core::Anchor::Chest,
+                    },
+                    shot: misen_core::ShotSize::Ms,
+                    side: misen_core::FrameSide::FrontRight,
+                    angle: misen_core::CameraAngle::Eye,
+                    rule: misen_core::ComposeRule::Center,
+                    pitch_override: None,
+                },
+                t_start: 0.0,
+                t_end: 1.0,
+                transition: Default::default(),
+            },
+            misen_core::ShotSpec {
+                name: "shot2".into(),
+                lens_mm: misen_core::RangeVal::constant(50.0),
+                dutch_deg: 0.0,
+                handheld: None,
+                speed: misen_core::SpeedRamp::default(),
+                movement: misen_core::CameraMove::Frame {
+                    target: misen_core::TargetRef::ActorAnchor {
+                        actor: "rival".into(),
+                        anchor: misen_core::Anchor::Chest,
+                    },
+                    shot: misen_core::ShotSize::Ms,
+                    side: misen_core::FrameSide::FrontRight,
+                    angle: misen_core::CameraAngle::Eye,
+                    rule: misen_core::ComposeRule::Center,
+                    pitch_override: None,
+                },
+                t_start: 1.0,
+                t_end: 2.0,
+                transition: Default::default(),
+            },
+        ],
+        queries: vec![],
+    };
+
+    let eval = SceneEvaluator::compile(ir, &prov).expect("compile");
+    let f = eval.eval_frame(0.5, 16.0 / 9.0);
+    let hero_p = f.actors[0].anchor_pos(misen_core::Anchor::Pelvis);
+    let rival_p = f.actors[1].anchor_pos(misen_core::Anchor::Pelvis);
+    assert!(
+        (hero_p.x - 3.0).abs() < 0.05 && (hero_p.z - 3.5).abs() < 0.05,
+        "forward place(front_of=rival, dist=2.5) expected (3.0, *, 3.5), got {hero_p:?} (rival={rival_p:?})"
+    );
+
+    let report = run_diagnostics(&eval, 15);
+    assert_eq!(report.head_clipped_frames, 0);
+    assert!(report.in_frame_pct >= 99.0);
+}

@@ -2,7 +2,7 @@
 //! derived directly from `EvaluatedActor.joint_pos`.
 
 use glam::Vec3;
-use misen_core::StageBoxSpec;
+use misen_core::{PropSpec, StageBoxSpec};
 use misen_rig::{Bone, EvaluatedActor};
 
 use crate::energy::ContactPlane;
@@ -34,6 +34,24 @@ impl BoxObstacle {
             cos_yaw: yaw.cos(),
             sin_yaw: yaw.sin(),
         }
+    }
+
+    /// Build a collision box for built-in architectural stage props (`pillar_low`, `box_crate`).
+    pub fn from_prop(prop: &PropSpec) -> Option<Self> {
+        let id = prop.asset.strip_prefix("builtin://").unwrap_or(&prop.asset);
+        let (center_y, half) = match id {
+            "pillar_low" => (0.6, Vec3::new(0.35, 0.6, 0.35)),
+            "box_crate" => (0.4, Vec3::new(0.4, 0.4, 0.4)),
+            _ => return None,
+        };
+        let yaw = prop.yaw_deg.to_radians();
+        let s = prop.scale.max(0.01);
+        Some(Self {
+            center: prop.at + Vec3::new(0.0, center_y * s, 0.0),
+            half: half * s,
+            cos_yaw: yaw.cos(),
+            sin_yaw: yaw.sin(),
+        })
     }
 }
 
@@ -372,6 +390,12 @@ pub fn project_penetrations(
     );
 }
 
+#[derive(Default)]
+pub struct ProjectionScratch {
+    push_sum: Vec<Vec3>,
+    push_cnt: Vec<u16>,
+}
+
 /// Swept penetration projection with previous-side capsule coherency (prevents fast limb tunneling)
 /// and optional edge-midpoint anti-slicing (prevents thin shins/arms from straddling coarse edges).
 #[allow(clippy::too_many_arguments)]
@@ -384,6 +408,32 @@ pub fn project_penetrations_swept(
     boxes: &[BoxObstacle],
     floor_y: f32,
     margin: f32,
+) {
+    let mut scratch = ProjectionScratch::default();
+    project_penetrations_swept_with_scratch(
+        positions,
+        prev_positions,
+        edges,
+        pinned,
+        capsules,
+        boxes,
+        floor_y,
+        margin,
+        &mut scratch,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn project_penetrations_swept_with_scratch(
+    positions: &mut [Vec3],
+    prev_positions: Option<&[Vec3]>,
+    edges: Option<&[[u32; 2]]>,
+    pinned: &[bool],
+    capsules: &[CapsuleCollider],
+    boxes: &[BoxObstacle],
+    floor_y: f32,
+    margin: f32,
+    scratch: &mut ProjectionScratch,
 ) {
     let min_y = floor_y + margin;
 
@@ -430,8 +480,12 @@ pub fn project_penetrations_swept(
     if let Some(edge_list) = edges {
         if !capsules.is_empty() {
             let n_verts = positions.len();
-            let mut push_sum = vec![Vec3::ZERO; n_verts];
-            let mut push_cnt = vec![0u16; n_verts];
+            scratch.push_sum.resize(n_verts, Vec3::ZERO);
+            scratch.push_sum.fill(Vec3::ZERO);
+            scratch.push_cnt.resize(n_verts, 0);
+            scratch.push_cnt.fill(0);
+            let push_sum = &mut scratch.push_sum;
+            let push_cnt = &mut scratch.push_cnt;
             let mut any_edge_hit = false;
 
             for &[u_idx, v_idx] in edge_list {

@@ -154,3 +154,77 @@ shot1 = cam(lens=50) | orbit(hero, r=4.0, yaw=0..a*2) | cut(dur=2.0)
     let ir2 = parse_misen(expr_src).expect("t=auto and arithmetic in ranges should parse");
     assert_eq!(ir2.shots.len(), 1);
 }
+
+#[test]
+fn rejects_wrong_types_extra_pos_duplicate_kwargs_cycles_and_supports_multiline_calls() {
+    // Wrong-typed enum kwarg must error instead of silently falling back to default
+    let bad_preset = r#"
+stage = cyclorama() | light(preset=123)
+hero  = mannequin("male") | act("Idle_Loop", dur=1.0)
+shot1 = cam() | frame(hero, shot=ms) | cut(dur=1.0)
+"#;
+    assert_eq!(parse_misen(bad_preset).unwrap_err().exit_code(), 2);
+
+    // Extra positional arguments must be rejected (prevents silent LLM mistakes like cam(85))
+    let bad_cam_pos = r#"
+hero  = mannequin("male") | act("Idle_Loop", dur=1.0)
+shot1 = cam(85) | frame(hero, shot=ms) | cut(dur=1.0)
+"#;
+    assert_eq!(parse_misen(bad_cam_pos).unwrap_err().exit_code(), 2);
+
+    let bad_frame_pos = r#"
+hero  = mannequin("male") | act("Idle_Loop", dur=1.0)
+shot1 = cam() | frame(hero, cu) | cut(dur=1.0)
+"#;
+    assert_eq!(parse_misen(bad_frame_pos).unwrap_err().exit_code(), 2);
+
+    // Duplicate kwargs must error
+    let dup_kw = r#"
+hero  = mannequin("male") | act("Idle_Loop", dur=1.0, dur=2.0)
+shot1 = cam() | frame(hero, shot=ms) | cut(dur=1.0)
+"#;
+    assert!(parse_misen(dup_kw)
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate"));
+
+    // Non-positive box size must error
+    let bad_box = r#"
+stage = cyclorama() | box(at=(0, 1, 0), size=(1.0, 0.0, 1.0))
+hero  = mannequin("male") | act("Idle_Loop", dur=1.0)
+shot1 = cam() | frame(hero, shot=ms) | cut(dur=1.0)
+"#;
+    assert_eq!(parse_misen(bad_box).unwrap_err().exit_code(), 2);
+
+    // Cyclic place(...) dependency must error
+    let cycle = r#"
+a = mannequin("male") | place(front_of=b, dist=2.0) | act("Idle_Loop", dur=1.0)
+b = mannequin("female") | place(front_of=a, dist=2.0) | act("Idle_Loop", dur=1.0)
+shot1 = cam() | frame(a, shot=ms) | cut(dur=1.0)
+"#;
+    assert!(parse_misen(cycle)
+        .unwrap_err()
+        .to_string()
+        .contains("cyclic"));
+
+    // Multiline formatted calls must parse cleanly
+    let multiline = r#"
+stage = cyclorama(
+    grey=0.84,
+    shadow=0.70
+)
+hero  = mannequin("female") | act(
+    "baduanjin",
+    dur=2.0,
+    root=in_place
+)
+shot1 = cam(lens=50) | frame(
+    hero,
+    shot=ms,
+    side=front_right
+) | cut(dur=2.0)
+"#;
+    let ir = parse_misen(multiline).expect("multiline call args should parse cleanly");
+    assert_eq!(ir.actors.len(), 1);
+    assert_eq!(ir.shots.len(), 1);
+}
