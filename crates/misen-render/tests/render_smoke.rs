@@ -233,3 +233,104 @@ shot1 = cam(lens=55) | static(at=(0, 1.2, 3.5), look=hero.chest) | cut(dur=0.1)
     let (gw, gh, _) = pose::compose_grid(&[], 0, 0, 0, 0, 0, 0, 0);
     assert_eq!((gw, gh), (0, 0));
 }
+
+#[test]
+fn custom_msaa_resolve_and_per_vertex_cloth_motion_blur_work_end_to_end() {
+    use misen_cloth::{SceneClothSimulator, SolverSettings};
+
+    // Telephoto lens=65 + architectural wall triggers optical DoF in Pass 3b,
+    // verifying that Pass 3a (motion blur) is preserved through Pass 3b (DoF)
+    // and that custom 4x MSAA resolve preserves unit-length ControlNet normals.
+    let src = r#"
+stage = cyclorama(grey=0.45) | light(preset=rembrandt) | wind(speed=2.5) | box(at=(0.0, 1.5, -2.5), size=(4.0, 3.0, 0.3))
+hero  = mannequin("female") | wear("cloak", color=crimson) | act("baduanjin", dur=0.2, root=in_place)
+shot1 = cam(lens=65) | static(at=(0.0, 1.25, 3.2), look=hero.chest) | cut(dur=0.2)
+"#;
+    let ir = parse_misen(src).expect("parse");
+    let reg = AssetRegistry::new(".");
+    let assets = load_scene_assets(&ir.stage, &ir.actors, &reg).expect("load");
+    let prov = DefaultMotionProvider::new(&reg);
+    let eval = SceneEvaluator::compile_with_rigs(ir, assets.actor_rigs, &prov).expect("compile");
+
+    let mut renderer =
+        HeadlessRenderer::new(&assets.mesh, 256, 144, &eval.ir().stage).expect("gpu init");
+    let mut sim = SceneClothSimulator::from_scene(eval.ir(), &eval, SolverSettings::default())
+        .expect("cloth sim");
+    renderer.init_cloth_buffers(sim.total_vertices(), &sim.build_indices());
+
+    let aspect = 256.0 / 144.0;
+    let f = eval.eval_frame(0.1, aspect);
+    sim.step_to(&eval, f.world_t);
+    let mut cloth_verts = Vec::new();
+    sim.build_vertices(&mut cloth_verts);
+    assert!(!cloth_verts.is_empty());
+
+    // Synthetic lateral cloth velocity while camera & skeleton remain 100% static
+    let shifted_prev_pos: Vec<[f32; 3]> = cloth_verts
+        .iter()
+        .map(|v| [v.pos[0] - 0.25, v.pos[1], v.pos[2]])
+        .collect();
+    renderer.upload_cloth_vertices_with_prev(&cloth_verts, &shifted_prev_pos);
+
+    // Slot 0: shutter = 0.0 (Pass 3a skipped)
+    renderer.submit_frame_with_motion(
+        0,
+        &f.camera,
+        &f.camera,
+        &f.bone_palette,
+        &f.bone_palette,
+        &f.actors,
+        &eval.ir().stage,
+        1.0,
+        0.0,
+        true,
+        true,
+    );
+    // Slot 1: shutter = 0.6 (Pass 3a velocity motion blur -> Pass 3b DoF/SSAO/tonemap)
+    renderer.submit_frame_with_motion(
+        1,
+        &f.camera,
+        &f.camera,
+        &f.bone_palette,
+        &f.bone_palette,
+        &f.actors,
+        &eval.ir().stage,
+        1.0,
+        0.6,
+        true,
+        true,
+    );
+
+    let r_sharp = renderer.read_slot(0, true, true);
+    let r_blur = renderer.read_slot(1, true, true);
+
+    // 1. Verify custom 4x MSAA resolve preserves unit-length ControlNet normals (no silhouette averaging collapse)
+    let mut short_normals = 0usize;
+    for px in r_sharp.normal.chunks_exact(4) {
+        let nx = px[0] as f32 / 127.5 - 1.0;
+        let ny = px[1] as f32 / 127.5 - 1.0;
+        let nz = px[2] as f32 / 127.5 - 1.0;
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        if len < 0.88 {
+            short_normals += 1;
+        }
+    }
+    assert_eq!(
+        short_normals, 0,
+        "custom 4x MSAA resolve should never produce averaged non-unit ControlNet normals, found {short_normals} px"
+    );
+
+    // 2. Verify per-vertex cloth motion blur visibly alters the rendered clay output even with DoF active
+    let changed_px = r_sharp
+        .clay
+        .chunks_exact(4)
+        .zip(r_blur.clay.chunks_exact(4))
+        .filter(|(a, b)| {
+            a[0].abs_diff(b[0]) > 4 || a[1].abs_diff(b[1]) > 4 || a[2].abs_diff(b[2]) > 4
+        })
+        .count();
+    assert!(
+        changed_px > 50,
+        "expected per-vertex cloth motion blur to visibly blur moving garment under static camera + DoF, got only {changed_px} changed px"
+    );
+}

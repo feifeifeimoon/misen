@@ -64,6 +64,7 @@ pub struct HeadlessRenderer {
     index_buf: wgpu::Buffer,
     index_count: u32,
     cloth_vertex_buf: Option<wgpu::Buffer>,
+    cloth_prev_pos_buf: Option<wgpu::Buffer>,
     cloth_index_buf: Option<wgpu::Buffer>,
     cloth_index_count: u32,
     uniform_buf: wgpu::Buffer,
@@ -72,13 +73,17 @@ pub struct HeadlessRenderer {
     prev_bones_buf: wgpu::Buffer,
     shadow_bind_group: wgpu::BindGroup,
     main_bind_group: wgpu::BindGroup,
+    resolve_bind_group: wgpu::BindGroup,
     post_bind_group: wgpu::BindGroup,
+    post_bind_group_blurred: wgpu::BindGroup,
 
     shadow_pipeline: wgpu::RenderPipeline,
     cloth_shadow_pipeline: wgpu::RenderPipeline,
     backdrop_pipeline: wgpu::RenderPipeline,
     main_pipeline: wgpu::RenderPipeline,
     cloth_main_pipeline: wgpu::RenderPipeline,
+    resolve_pipeline: wgpu::RenderPipeline,
+    motion_blur_pipeline: wgpu::RenderPipeline,
     post_pipeline: wgpu::RenderPipeline,
 
     shadow_view: wgpu::TextureView,
@@ -86,6 +91,7 @@ pub struct HeadlessRenderer {
 
     clay_msaa_view: wgpu::TextureView,
     clay_hdr_view: wgpu::TextureView,
+    post_mid_view: wgpu::TextureView,
     depth_msaa_color_view: wgpu::TextureView,
     depth_pass_tex: wgpu::Texture,
     depth_pass_view: wgpu::TextureView,
@@ -257,7 +263,7 @@ impl HeadlessRenderer {
             sample_count: MSAA_SAMPLES,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let depth_msaa_view = depth_msaa_tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -286,10 +292,16 @@ impl HeadlessRenderer {
             "mrt-clay-msaa",
             wgpu::TextureFormat::Rgba16Float,
             MSAA_SAMPLES,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let (_clay_hdr_tex, clay_hdr_view) = make_tex(
             "mrt-clay-hdr",
+            wgpu::TextureFormat::Rgba16Float,
+            1,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let (_, post_mid_view) = make_tex(
+            "post-motion-blur-mid",
             wgpu::TextureFormat::Rgba16Float,
             1,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
@@ -298,7 +310,7 @@ impl HeadlessRenderer {
             "mrt-depth-msaa",
             wgpu::TextureFormat::Rgba8Unorm,
             MSAA_SAMPLES,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let (depth_pass_tex, depth_pass_view) = make_tex(
             "mrt-depth",
@@ -310,7 +322,7 @@ impl HeadlessRenderer {
             "mrt-normal-msaa",
             wgpu::TextureFormat::Rgba8Unorm,
             MSAA_SAMPLES,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let (normal_tex, normal_view) = make_tex(
             "mrt-normal",
@@ -324,7 +336,7 @@ impl HeadlessRenderer {
             "mrt-vel-msaa",
             wgpu::TextureFormat::Rg16Float,
             MSAA_SAMPLES,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
         let (_, vel_view) = make_tex(
             "mrt-vel",
@@ -484,6 +496,88 @@ impl HeadlessRenderer {
             ],
         });
 
+        let resolve_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("resolve-bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: true,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: true,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: true,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: true,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: true,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let resolve_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("resolve-bg"),
+            layout: &resolve_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&depth_msaa_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&clay_msaa_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&depth_msaa_color_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&normal_msaa_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&vel_msaa_view),
+                },
+            ],
+        });
+
         let post_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post-bgl"),
             entries: &[
@@ -561,10 +655,40 @@ impl HeadlessRenderer {
                 },
             ],
         });
+        let post_bind_group_blurred = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("post-bg-blurred"),
+            layout: &post_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: post_uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&post_mid_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&lin_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&vel_view),
+                },
+            ],
+        });
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mrt-clay-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/mrt_clay.wgsl").into()),
+        });
+        let resolve_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("msaa-resolve-shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/msaa_resolve.wgsl").into()),
         });
         let post_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("studio-post-shader"),
@@ -608,6 +732,16 @@ impl HeadlessRenderer {
             ],
         };
 
+        let cloth_prev_pos_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<[f32; 3]>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[wgpu::VertexAttribute {
+                offset: 0,
+                shader_location: 6,
+                format: wgpu::VertexFormat::Float32x3,
+            }],
+        };
+
         let shadow_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow-pl"),
             bind_group_layouts: &[&shadow_bgl],
@@ -616,6 +750,11 @@ impl HeadlessRenderer {
         let main_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("main-pl"),
             bind_group_layouts: &[&main_bgl],
+            push_constant_ranges: &[],
+        });
+        let resolve_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("resolve-pl"),
+            bind_group_layouts: &[&resolve_bgl],
             push_constant_ranges: &[],
         });
         let post_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -787,8 +926,8 @@ impl HeadlessRenderer {
             layout: Some(&main_pl),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[vertex_layout],
+                entry_point: Some("vs_cloth_main"),
+                buffers: &[vertex_layout, cloth_prev_pos_layout],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -814,6 +953,62 @@ impl HeadlessRenderer {
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
+            multiview: None,
+            cache: None,
+        });
+
+        let resolve_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("msaa-resolve-pipe"),
+            layout: Some(&resolve_pl),
+            vertex: wgpu::VertexState {
+                module: &resolve_shader,
+                entry_point: Some("vs_resolve"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &resolve_shader,
+                entry_point: Some("fs_resolve"),
+                targets: &mrt_targets,
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let motion_blur_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("motion-blur-pipe"),
+            layout: Some(&post_pl),
+            vertex: wgpu::VertexState {
+                module: &post_shader,
+                entry_point: Some("vs_post"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &post_shader,
+                entry_point: Some("fs_motion_blur"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
             multiview: None,
             cache: None,
         });
@@ -860,6 +1055,7 @@ impl HeadlessRenderer {
             index_buf,
             index_count: mesh.indices.len() as u32,
             cloth_vertex_buf: None,
+            cloth_prev_pos_buf: None,
             cloth_index_buf: None,
             cloth_index_count: 0,
             uniform_buf,
@@ -868,17 +1064,22 @@ impl HeadlessRenderer {
             prev_bones_buf,
             shadow_bind_group,
             main_bind_group,
+            resolve_bind_group,
             post_bind_group,
+            post_bind_group_blurred,
             shadow_pipeline,
             cloth_shadow_pipeline,
             backdrop_pipeline,
             main_pipeline,
             cloth_main_pipeline,
+            resolve_pipeline,
+            motion_blur_pipeline,
             post_pipeline,
             shadow_view,
             depth_msaa_view,
             clay_msaa_view,
             clay_hdr_view,
+            post_mid_view,
             depth_msaa_color_view,
             depth_pass_tex,
             depth_pass_view,
@@ -897,10 +1098,11 @@ impl HeadlessRenderer {
         })
     }
 
-    /// Allocate dynamic GPU vertex & static index buffers for NeDO cloth rendering.
+    /// Allocate dynamic GPU vertex, previous-position, & static index buffers for NeDO cloth rendering.
     pub fn init_cloth_buffers(&mut self, num_vertices: usize, indices: &[u32]) {
         if num_vertices == 0 || indices.is_empty() {
             self.cloth_vertex_buf = None;
+            self.cloth_prev_pos_buf = None;
             self.cloth_index_buf = None;
             self.cloth_index_count = 0;
             return;
@@ -912,6 +1114,13 @@ impl HeadlessRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let prev_vb_size = (num_vertices * std::mem::size_of::<[f32; 3]>()) as u64;
+        let prev_vb = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cloth-prev-pos-vb"),
+            size: prev_vb_size,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let ib = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -920,15 +1129,47 @@ impl HeadlessRenderer {
                 usage: wgpu::BufferUsages::INDEX,
             });
         self.cloth_vertex_buf = Some(vb);
+        self.cloth_prev_pos_buf = Some(prev_vb);
         self.cloth_index_buf = Some(ib);
         self.cloth_index_count = indices.len() as u32;
     }
 
-    /// Upload current frame's simulated NeDO cloth vertices to GPU.
+    /// Upload current frame's simulated NeDO cloth vertices to GPU (zero cloth velocity; e.g. frame 0 or hard cuts).
     pub fn upload_cloth_vertices(&self, verts: &[SkinnedVertex]) {
+        if verts.is_empty() {
+            return;
+        }
         if let Some(ref vb) = self.cloth_vertex_buf {
-            if !verts.is_empty() {
-                self.queue.write_buffer(vb, 0, bytemuck::cast_slice(verts));
+            self.queue.write_buffer(vb, 0, bytemuck::cast_slice(verts));
+        }
+        if let Some(ref prev_vb) = self.cloth_prev_pos_buf {
+            let cur_pos: Vec<[f32; 3]> = verts.iter().map(|v| v.pos).collect();
+            self.queue
+                .write_buffer(prev_vb, 0, bytemuck::cast_slice(&cur_pos));
+        }
+    }
+
+    /// Upload current frame's simulated NeDO cloth vertices along with previous-frame world positions
+    /// for true per-vertex cloth motion blur.
+    pub fn upload_cloth_vertices_with_prev(
+        &self,
+        verts: &[SkinnedVertex],
+        prev_positions: &[[f32; 3]],
+    ) {
+        if verts.is_empty() {
+            return;
+        }
+        if let Some(ref vb) = self.cloth_vertex_buf {
+            self.queue.write_buffer(vb, 0, bytemuck::cast_slice(verts));
+        }
+        if let Some(ref prev_vb) = self.cloth_prev_pos_buf {
+            if prev_positions.len() == verts.len() {
+                self.queue
+                    .write_buffer(prev_vb, 0, bytemuck::cast_slice(prev_positions));
+            } else {
+                let cur_pos: Vec<[f32; 3]> = verts.iter().map(|v| v.pos).collect();
+                self.queue
+                    .write_buffer(prev_vb, 0, bytemuck::cast_slice(&cur_pos));
             }
         }
     }
@@ -1148,30 +1389,30 @@ impl HeadlessRenderer {
             }
         }
 
-        // Pass 2: 4x MSAA Studio Cyclorama Backdrop + Skinned MRT with Hardware Resolve
+        // Pass 2: 4x MSAA Studio Cyclorama Backdrop + Skinned MRT (stored for custom foreground-depth resolve)
         {
             let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main-mrt-pass"),
                 color_attachments: &[
                     Some(wgpu::RenderPassColorAttachment {
                         view: &self.clay_msaa_view,
-                        resolve_target: Some(&self.clay_hdr_view),
+                        resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Discard,
+                            store: wgpu::StoreOp::Store,
                         },
                     }),
                     Some(wgpu::RenderPassColorAttachment {
                         view: &self.depth_msaa_color_view,
-                        resolve_target: Some(&self.depth_pass_view),
+                        resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Discard,
+                            store: wgpu::StoreOp::Store,
                         },
                     }),
                     Some(wgpu::RenderPassColorAttachment {
                         view: &self.normal_msaa_view,
-                        resolve_target: Some(&self.normal_view),
+                        resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color {
                                 r: 0.5,
@@ -1179,15 +1420,15 @@ impl HeadlessRenderer {
                                 b: 1.0,
                                 a: 1.0,
                             }),
-                            store: wgpu::StoreOp::Discard,
+                            store: wgpu::StoreOp::Store,
                         },
                     }),
                     Some(wgpu::RenderPassColorAttachment {
                         view: &self.vel_msaa_view,
-                        resolve_target: Some(&self.vel_view),
+                        resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Discard,
+                            store: wgpu::StoreOp::Store,
                         },
                     }),
                 ],
@@ -1195,7 +1436,7 @@ impl HeadlessRenderer {
                     view: &self.depth_msaa_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -1213,19 +1454,97 @@ impl HeadlessRenderer {
             rp.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             rp.draw_indexed(0..self.index_count, 0, 0..1);
 
-            // 2c. Double-sided NeDO dynamic cloth garments
-            if let (Some(cvb), Some(cib)) = (&self.cloth_vertex_buf, &self.cloth_index_buf) {
+            // 2c. Double-sided NeDO dynamic cloth garments (with per-vertex prev_pos for cloth motion blur)
+            if let (Some(cvb), Some(cpvb), Some(cib)) = (
+                &self.cloth_vertex_buf,
+                &self.cloth_prev_pos_buf,
+                &self.cloth_index_buf,
+            ) {
                 if self.cloth_index_count > 0 {
                     rp.set_pipeline(&self.cloth_main_pipeline);
                     rp.set_bind_group(0, &self.main_bind_group, &[]);
                     rp.set_vertex_buffer(0, cvb.slice(..));
+                    rp.set_vertex_buffer(1, cpvb.slice(..));
                     rp.set_index_buffer(cib.slice(..), wgpu::IndexFormat::Uint32);
                     rp.draw_indexed(0..self.cloth_index_count, 0, 0..1);
                 }
             }
         }
 
-        // Pass 3: Screen-Space Cavity AO + Filmic Studio Tone Mapping + Anti-Banding Dither
+        // Pass 2.5: Custom 4x MSAA Resolve (averages clay.rgb, picks nearest foreground depth sample for depth/normal/velocity)
+        {
+            let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("msaa-resolve-pass"),
+                color_attachments: &[
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &self.clay_hdr_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &self.depth_pass_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &self.normal_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.5,
+                                g: 0.5,
+                                b: 1.0,
+                                a: 1.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &self.vel_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                ],
+                depth_stencil_attachment: None,
+                ..Default::default()
+            });
+            rp.set_pipeline(&self.resolve_pipeline);
+            rp.set_bind_group(0, &self.resolve_bind_group, &[]);
+            rp.draw(0..3, 0..1);
+        }
+
+        // Pass 3a (Optional): Linear-HDR Velocity-Buffer Motion Blur -> post_mid_view
+        // Decoupled from Pass 3b so optical DoF reads motion-blurred HDR instead of raw clay_hdr_view.
+        let use_motion_blur = motion_blur_shutter > 0.001;
+        if use_motion_blur {
+            let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("motion-blur-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.post_mid_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                ..Default::default()
+            });
+            rp.set_pipeline(&self.motion_blur_pipeline);
+            rp.set_bind_group(0, &self.post_bind_group, &[]);
+            rp.draw(0..3, 0..1);
+        }
+
+        // Pass 3b: Optical DoF + Screen-Space Cavity AO + Filmic Studio Tone Mapping + Anti-Banding Dither
         {
             let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("studio-post-pass"),
@@ -1241,7 +1560,12 @@ impl HeadlessRenderer {
                 ..Default::default()
             });
             rp.set_pipeline(&self.post_pipeline);
-            rp.set_bind_group(0, &self.post_bind_group, &[]);
+            let post_bg = if use_motion_blur {
+                &self.post_bind_group_blurred
+            } else {
+                &self.post_bind_group
+            };
+            rp.set_bind_group(0, post_bg, &[]);
             rp.draw(0..3, 0..1);
         }
 

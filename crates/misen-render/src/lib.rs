@@ -365,10 +365,13 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
         // Single-pass ping-pong dual-buffered GPU path with per-pixel HDR Velocity-Buffer Motion Blur!
         // Reset previous frame motion on frame 0 and across hard shot cuts so cuts never smear.
         let mut prev_state = smoother.eval(job.eval, 0.0, aspect, dt);
+        let mut prev_cloth_pos: Vec<[f32; 3]> = Vec::new();
         if let Some(ref mut sim) = video_cloth {
             sim.step_to(job.eval, prev_state.world_t);
             sim.build_vertices(&mut cloth_verts);
             renderer.upload_cloth_vertices(&cloth_verts);
+            prev_cloth_pos.clear();
+            prev_cloth_pos.extend(cloth_verts.iter().map(|v| v.pos));
         }
         renderer.submit_frame_with_motion(
             0,
@@ -389,13 +392,19 @@ pub fn execute_render_job(job: RenderJob<'_>) -> Result<RenderSummary, MisenErro
             let next_slot = f & 1;
             let next_t = f as f32 / fps as f32;
             let next_state = smoother.eval(job.eval, next_t, aspect, dt);
+            let same_shot = next_state.shot_idx == prev_state.shot_idx;
             if let Some(ref mut sim) = video_cloth {
                 sim.step_to(job.eval, next_state.world_t);
                 sim.build_vertices(&mut cloth_verts);
-                renderer.upload_cloth_vertices(&cloth_verts);
+                if same_shot && prev_cloth_pos.len() == cloth_verts.len() {
+                    renderer.upload_cloth_vertices_with_prev(&cloth_verts, &prev_cloth_pos);
+                } else {
+                    renderer.upload_cloth_vertices(&cloth_verts);
+                }
+                prev_cloth_pos.clear();
+                prev_cloth_pos.extend(cloth_verts.iter().map(|v| v.pos));
             }
 
-            let same_shot = next_state.shot_idx == prev_state.shot_idx;
             let (p_cam, p_bones, shutter) = if same_shot {
                 (
                     &prev_state.camera,

@@ -184,25 +184,32 @@ fn apply_optical_dof(uv: vec2<f32>, center_rgb: vec3<f32>, center_depth: f32, fr
     return acc / w_sum;
 }
 
+// Pass 3a (only run when motion_blur_shutter > 0): Linear-HDR Velocity-Buffer Motion Blur
+// Writes blurred HDR RGB + untouched nearest-sample view_depth so DoF & SSAO operate cleanly on top.
+@fragment
+fn fs_motion_blur(in: PostVsOut) -> @location(0) vec4<f32> {
+    let hdr = textureSampleLevel(clay_hdr_tex, lin_sampler, in.uv, 0.0);
+    let blurred = apply_velocity_motion_blur(in.uv, hdr.rgb, hdr.a, in.clip_pos.xy);
+    return vec4<f32>(blurred, hdr.a);
+}
+
+// Pass 3b: Optical DoF + Sculptural Screen-Space Cavity AO + Vignette + Studio Filmic Tonemap + Dither
 @fragment
 fn fs_post(in: PostVsOut) -> @location(0) vec4<f32> {
     let hdr = textureSampleLevel(clay_hdr_tex, lin_sampler, in.uv, 0.0);
     let depth = hdr.a;
     var color = hdr.rgb;
 
-    // 1. Linear-HDR Velocity-Buffer Motion Blur (before SSAO/tonemap for physically accurate highlights)
-    color = apply_velocity_motion_blur(in.uv, color, depth, in.clip_pos.xy);
-
-    // 2. Subtle optical telephoto Depth-of-Field on distant background
+    // 1. Subtle optical telephoto Depth-of-Field on distant background (preserves prior motion blur!)
     color = apply_optical_dof(in.uv, color, depth, in.clip_pos.xy);
 
-    // 3. Sculptural Screen-Space Cavity AO on geometry pixels
+    // 2. Sculptural Screen-Space Cavity AO on geometry pixels
     if (depth > 0.05) {
         let ao = compute_ssao(in.uv, depth, in.clip_pos.xy);
         color = color * mix(ao, 1.0, 0.20);
     }
 
-    // 4. Gentle optical cinema lens vignette on cyclorama studio mode
+    // 3. Gentle optical cinema lens vignette on cyclorama studio mode
     if (p.params.w >= 0.5 && p.grade.y > 0.001) {
         let centered = (in.uv - vec2<f32>(0.5, 0.5)) * vec2<f32>(1.25, 1.0);
         let v = 1.0 - dot(centered, centered) * p.grade.y;
@@ -211,7 +218,7 @@ fn fs_post(in: PostVsOut) -> @location(0) vec4<f32> {
 
     var srgb = linear_to_srgb(tonemap_studio(color * p.grade.z)) * p.params.z;
 
-    // 5. Triangular-PDF micro-dither eliminates 8-bit studio gradient banding in H.264 MP4
+    // 4. Triangular-PDF micro-dither eliminates 8-bit studio gradient banding in H.264 MP4
     let n1 = ign(in.clip_pos.xy);
     let n2 = ign(in.clip_pos.xy + vec2<f32>(17.0, 31.0));
     let dither = (n1 - n2) * (0.75 / 255.0);

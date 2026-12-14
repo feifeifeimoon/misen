@@ -179,6 +179,31 @@ fn vs_main(v: VertexIn) -> VsOut {
     return out;
 }
 
+struct ClothPrevPosIn {
+    @location(6) prev_pos: vec3<f32>,
+};
+
+@vertex
+fn vs_cloth_main(v: VertexIn, p: ClothPrevPosIn) -> VsOut {
+    let world_pos4 = vec4<f32>(v.pos, 1.0);
+    let prev_world_pos4 = vec4<f32>(p.prev_pos, 1.0);
+    let world_n = safe_normalize(v.normal, vec3<f32>(0.0, 1.0, 0.0));
+    let view_pos = u.view * world_pos4;
+    let view_n = safe_normalize((u.view * vec4<f32>(world_n, 0.0)).xyz, vec3<f32>(0.0, 0.0, 1.0));
+
+    var out: VsOut;
+    out.clip_pos = u.view_proj * world_pos4;
+    out.world_pos = world_pos4.xyz;
+    out.world_normal = world_n;
+    out.view_normal = view_n;
+    out.color = v.color;
+    out.mat_id = v.mat_id;
+    out.view_depth = -view_pos.z;
+    out.cur_clip = out.clip_pos;
+    out.prev_clip = u.prev_view_proj * prev_world_pos4;
+    return out;
+}
+
 // 16-tap Poisson disk offsets for silky photography softbox shadow penumbra
 const POISSON_16: array<vec2<f32>, 16> = array<vec2<f32>, 16>(
     vec2<f32>(-0.94201624, -0.39906216),
